@@ -5,12 +5,18 @@ import vm from 'node:vm';
 import { calculateMonthlyFormStats, matchGoogleFormItems, buildPrefilledGoogleFormUrl, normalizeGoogleFormUrl } from '../js/google-form-utils.js';
 import { initGoogleFormExport } from '../js/google-form-export.js';
 import { localMonthKey, shiftMonthKey } from '../js/date-utils.js';
+import { CAT_NAMES } from '../js/config.js';
 
 const district = '11구역';
 const month = '2026-10';
 const viewUrl = 'https://docs.google.com/forms/d/e/test-form/viewform';
 const proxyUrl = 'https://script.google.com/macros/s/test-deployment/exec';
-const values = { gathering: 4, sunday: 3, wednesday: 3, total: 28, evangelism: 0, visits: 2, author: '테스트 & 이름', district };
+const values = {
+  gathering: 4, sunday: 3, wednesday: 3, total: 28, evangelism: 0, visits: 2, author: '테스트 & 이름', district,
+  sundayByCat: { 은장회: 2, 봉사회: 1, 어머니회: 0, 청년회: 1 },
+  wednesdayByCat: { 은장회: 1, 봉사회: 0, 어머니회: 2, 청년회: 0 },
+  gatheringByCat: { 은장회: 0, 봉사회: 2, 어머니회: 1, 청년회: 1 },
+};
 const titles = ['구역모임 평균', '주일 평균', '수요 평균', '총원', '전도', '심방', '작성자 이름', '몇 구역인가요?'];
 const form = { ok: true, viewUrl, items: titles.map((title, index) => ({ title, entry: String(index + 100) })) };
 const submission = (date, type, count, total = 20) => ({ 구역: district, 날짜: date, 모임: type, 출석데이터: { 은장회: { 인원: count, 전체: Array(total).fill('명단') } } });
@@ -22,11 +28,21 @@ test('월·구역을 분리하고 각 모임의 평균을 합산 후 한 번 올
     submission('2026-10-07', '수요말씀', 3), submission('2026-09-30', '수요말씀', 90),
     { ...submission('2026-10-14', '수요말씀', 99), 구역: '12구역' },
   ], monthlyActivity: { 관리자확정총원: 28, 구역장입력총원: 30, 전도: [], 심방: [{}, {}] } });
-  assert.deepEqual(actual, { gathering: 4, sunday: 3, wednesday: 3, total: 28, evangelism: 0, visits: 2 });
+  assert.deepEqual(actual, {
+    gathering: 4, sunday: 3, wednesday: 3, total: 28, evangelism: 0, visits: 2,
+    sundayByCat: { 은장회: 3, 봉사회: 0, 어머니회: 0, 청년회: 0 },
+    wednesdayByCat: { 은장회: 3, 봉사회: 0, 어머니회: 0, 청년회: 0 },
+    gatheringByCat: { 은장회: 4, 봉사회: 0, 어머니회: 0, 청년회: 0 },
+  });
 });
 
 test('빈 값은 0이고 총원 0도 유효한 확정값으로 유지한다', () => {
-  assert.deepEqual(calculateMonthlyFormStats({ district, month }), { gathering: 0, sunday: 0, wednesday: 0, total: 0, evangelism: 0, visits: 0 });
+  assert.deepEqual(calculateMonthlyFormStats({ district, month }), {
+    gathering: 0, sunday: 0, wednesday: 0, total: 0, evangelism: 0, visits: 0,
+    sundayByCat: { 은장회: 0, 봉사회: 0, 어머니회: 0, 청년회: 0 },
+    wednesdayByCat: { 은장회: 0, 봉사회: 0, 어머니회: 0, 청년회: 0 },
+    gatheringByCat: { 은장회: 0, 봉사회: 0, 어머니회: 0, 청년회: 0 },
+  });
   assert.equal(calculateMonthlyFormStats({ district, month, monthlyActivity: { 관리자확정총원: 0, 구역장입력총원: 20 } }).total, 0);
 });
 
@@ -48,6 +64,81 @@ test('관리자가 고친 서버 인원과 저장 대기 중인 최신 로컬 �
   assert.equal(actual.sunday, 6); // (서버 10 + 최신 기기 2) / 2
 });
 
+test('회별 평균을 각각 올림하고 모임별 회차 수를 정확히 분리한다', () => {
+  const categorySubmission = (date, type, counts) => ({
+    구역: district, 날짜: date, 모임: type,
+    출석데이터: Object.fromEntries(CAT_NAMES.map((category, index) => [category, { 인원: counts[index] }])),
+  });
+  const actual = calculateMonthlyFormStats({ district, month, submissions: [
+    categorySubmission('2026-10-04', '주일말씀', [3, 1, 0, 0]),
+    categorySubmission('2026-10-11', '주일말씀', [3, 2, 0, 0]),
+    categorySubmission('2026-10-18', '주일말씀', [4, 2, 0, 0]),
+    categorySubmission('2026-10-07', '수요말씀', [2, 0, 1, 2]),
+    categorySubmission('2026-10-02', '구역모임', [0, 1, 2, 0]),
+    categorySubmission('2026-10-09', '구역모임', [0, 0, 1, 0]),
+  ] });
+  assert.deepEqual(actual.sundayByCat, { 은장회: 4, 봉사회: 2, 어머니회: 0, 청년회: 0 });
+  assert.deepEqual(actual.wednesdayByCat, { 은장회: 2, 봉사회: 0, 어머니회: 1, 청년회: 2 });
+  assert.deepEqual(actual.gatheringByCat, { 은장회: 0, 봉사회: 1, 어머니회: 2, 청년회: 0 });
+  assert.deepEqual(Object.keys(actual.sundayByCat), CAT_NAMES);
+  assert.equal(actual.sunday, 5); // 회별 올림 합계 6에 맞춰 전체 평균을 보정하지 않습니다.
+});
+
+test('회별 서버 인원 0을 우선하고 숫자가 없으면 출석 ID·이름의 고유 개수를 사용한다', () => {
+  const actual = calculateMonthlyFormStats({ district, month, submissions: [{
+    구역: district, 날짜: '2026-10-04', 모임: '주일말씀', 출석데이터: {
+      은장회: { 인원: 0, 출석ID: ['a', 'b'] },
+      봉사회: { 출석ID: ['c', 'c', 'd'], 출석: ['이름'] },
+      어머니회: { 인원: '', 출석: ['동일 이름', '동일 이름', '다른 이름'] },
+    },
+  }] });
+  assert.deepEqual(actual.sundayByCat, { 은장회: 0, 봉사회: 2, 어머니회: 2, 청년회: 0 });
+  assert.equal(actual.sunday, 4);
+});
+
+test('기기 기록은 명단 ID의 소속 회로 분류하고 중복 ID는 한 번만 센다', () => {
+  const roster = [
+    { id: 'e', cat: '은장회', active: false },
+    { id: 'b', cat: '봉사회' },
+    { id: 'm', cat: '어머니회' },
+    { id: 'y', cat: '청년회' },
+  ];
+  const actual = calculateMonthlyFormStats({ district, month, roster,
+    localRecords: { '2026-10-04': { 주일말씀: ['e', 'b', 'b', 'm', 'y', 'unknown'] } },
+  });
+  assert.deepEqual(actual.sundayByCat, { 은장회: 1, 봉사회: 1, 어머니회: 1, 청년회: 1 });
+  assert.equal(actual.sunday, 5); // 소속 회를 모르는 ID도 기존 전체 집계에서는 유지합니다.
+});
+
+test('회별 집계도 기기 → 서버 → 전송 대기 순서로 대체하며 삭제 회차를 분모에서 뺀다', () => {
+  const actual = calculateMonthlyFormStats({ district, month,
+    roster: [{ id: 'e', cat: '은장회' }, { id: 'y', cat: '청년회' }],
+    localRecords: { '2026-10-04': { 주일말씀: ['e', 'e'] }, '2026-10-11': { 주일말씀: ['e'] } },
+    submissions: [
+      { 구역: district, 날짜: '2026-10-04', 모임: '주일말씀', 출석데이터: { 은장회: { 인원: 1 }, 봉사회: { 인원: 2 } } },
+      submission('2026-10-11', '주일말씀', 90), submission('2026-10-18', '주일말씀', 90),
+    ],
+    pendingWrites: {
+      save: { op: 'save', district, date: '2026-10-11', type: '주일말씀', record: ['y', 'y'] },
+      remove: { op: 'delete', district, date: '2026-10-18', type: '주일말씀' },
+      otherDistrict: { op: 'save', district: '12구역', date: '2026-10-04', type: '주일말씀', record: ['y'] },
+      otherMonth: { op: 'save', district, date: '2026-09-27', type: '주일말씀', record: ['y'] },
+    },
+  });
+  assert.equal(actual.sunday, 2);
+  assert.deepEqual(actual.sundayByCat, { 은장회: 1, 봉사회: 1, 어머니회: 0, 청년회: 1 });
+});
+
+test('특정 회가 없는 회차도 분모에 포함하고 명단 미제공 시 잘못된 회로 분류하지 않는다', () => {
+  const actual = calculateMonthlyFormStats({ district, month, submissions: [
+    { ...submission('2026-10-04', '주일말씀', 3), 출석데이터: { 봉사회: { 인원: 3 } } },
+    submission('2026-10-11', '주일말씀', 0),
+  ] });
+  assert.equal(actual.sundayByCat.봉사회, 2); // (3 + 0) / 2를 올림합니다.
+  const local = calculateMonthlyFormStats({ district, month, localRecords: { '2026-10-04': { 주일말씀: ['e'] } } });
+  assert.deepEqual(local.sundayByCat, { 은장회: 0, 봉사회: 0, 어머니회: 0, 청년회: 0 });
+});
+
 test('구역모임·이름 키워드가 구역보다 우선하고 문항 순서가 달라도 제목으로 매칭한다', () => {
   const matches = matchGoogleFormItems([form.items[7], form.items[6], form.items[0], form.items[3]], values);
   assert.deepEqual(matches.map((item) => item.value), [district, values.author, '4', '28']);
@@ -61,7 +152,7 @@ test('알 수 없는 제목은 1~8번 순서로 매칭하고 추가 문항은 �
   assert.ok(matches[8].skipped);
 });
 
-test('실제 폼의 회별 구분 내역 3문항에 전체 평균을 잘못 입력하지 않는다', () => {
+test('실제 폼 11개 문항에서 회별 구분 내역 3문항도 각각 자동 입력한다', () => {
   const titles = [
     '몇 구역의 내용인가요? (예시: 11구역)',
     '작성자의 이름을 알려주세요',
@@ -76,11 +167,24 @@ test('실제 폼의 회별 구분 내역 3문항에 전체 평균을 잘못 입�
     '이번달 심방횟수를 알려주세요 (없으면 0)',
   ];
   const matches = matchGoogleFormItems(titles.map((title, index) => ({ title, entry: index })), values);
-  assert.deepEqual(matches.filter((item) => !item.skipped).map((item) => item.key),
-    ['district', 'author', 'total', 'sunday', 'wednesday', 'gathering', 'evangelism', 'visits']);
-  assert.equal(matches.filter((item) => item.skipped).length, 3);
+  assert.deepEqual(matches.map((item) => item.key),
+    ['district', 'author', 'total', 'sunday', 'sundayByCat', 'wednesday', 'wednesdayByCat', 'gathering', 'gatheringByCat', 'evangelism', 'visits']);
+  assert.equal(matches.filter((item) => item.skipped).length, 0);
   const url = new URL(buildPrefilledGoogleFormUrl(viewUrl, matches));
-  for (const index of [4, 6, 8]) assert.equal(url.searchParams.has(`entry.${index}`), false);
+  assert.equal(url.searchParams.get('entry.4'), '은장회 2명, 봉사회 1명, 어머니회 0명, 청년회 1명');
+  assert.equal(url.searchParams.get('entry.6'), '은장회 1명, 봉사회 0명, 어머니회 2명, 청년회 0명');
+  assert.equal(url.searchParams.get('entry.8'), '은장회 0명, 봉사회 2명, 어머니회 1명, 청년회 1명');
+  assert.equal(url.searchParams.get('entry.3'), '3'); // 일반 평균 문항은 숫자만 유지합니다.
+});
+
+test('회별 문항은 3.3 → 4명으로 올림하고 누락 회도 0명으로 모두 적는다', () => {
+  const matches = matchGoogleFormItems([{ title: '주일말씀의 참석 숫자를 회별로 구분해주세요', entry: '33' }], {
+    sunday: 99, sundayByCat: { 은장회: 3.3, 봉사회: 2.1, 어머니회: 3.0 },
+  });
+  assert.equal(matches[0].value, '은장회 4명, 봉사회 3명, 어머니회 3명, 청년회 0명');
+  assert.equal(matches[0].skipped, false);
+  const empty = matchGoogleFormItems([{ title: '구역 모임의 참석 숫자를 회별로 구분해주세요', entry: '34' }], {});
+  assert.equal(empty[0].value, '은장회 0명, 봉사회 0명, 어머니회 0명, 청년회 0명');
 });
 
 test('한글·공백·특수문자를 인코딩하고 제출 경로를 viewform으로 바꾼다', () => {
@@ -128,7 +232,7 @@ function createUi(options = {}) {
   };
   initGoogleFormExport({ root: { getElementById: (id) => elements[id] }, storage, host,
     proxyUrl: options.proxyUrl ?? proxyUrl,
-    loadReport: async () => { calls.push(['report']); if (options.reportError) throw new Error('report failure'); return { district, values }; },
+    loadReport: async () => { calls.push(['report']); if (options.reportError) throw new Error('report failure'); return { district, values: options.values || values }; },
   });
   return { elements, calls, saved, popup, setUp: async () => {
     elements['google-form-link'].value = 'https://forms.gle/test-form';
@@ -161,6 +265,25 @@ test('클릭 즉시 빈 탭을 열고 조회·미리보기 확인 후 사전입�
   assert.match(ui.calls[3][1], /구역모임 평균\n   → 4/);
   assert.equal(new URL(ui.calls[4][1]).searchParams.get('entry.106'), values.author);
   assert.equal(ui.elements['btn-google-form-export'].disabled, false);
+});
+
+test('계산된 회별 값이 확인창과 사전입력 URL에 나타나며 직접 입력으로 표시하지 않는다', async () => {
+  const stats = calculateMonthlyFormStats({ district, month,
+    roster: [{ id: 'b', cat: '봉사회' }],
+    submissions: [submission('2026-10-04', '주일말씀', 3), submission('2026-10-11', '주일말씀', 4)],
+    pendingWrites: { saved: { op: 'save', district, date: '2026-10-07', type: '수요말씀', record: ['b', 'b'] } },
+  });
+  const detailedForm = { ok: true, viewUrl, items: ['주일말씀', '수요말씀', '구역모임'].map((type, index) => ({ title: `${type} 참석 숫자를 회별로 구분해주세요`, entry: String(index + 200) })) };
+  const ui = createUi({ form: detailedForm, values: stats });
+  await ui.setUp(); await ui.send();
+  const preview = ui.calls.find((call) => call[0] === 'confirm')[1];
+  assert.ok(!preview.includes('직접 입력'));
+  assert.ok(preview.includes('은장회 4명, 봉사회 0명, 어머니회 0명, 청년회 0명'));
+  assert.ok(preview.includes('은장회 0명, 봉사회 1명, 어머니회 0명, 청년회 0명'));
+  const url = new URL(ui.calls.find((call) => call[0] === 'navigate')[1]);
+  assert.equal(url.searchParams.get('entry.200'), '은장회 4명, 봉사회 0명, 어머니회 0명, 청년회 0명');
+  assert.equal(url.searchParams.get('entry.201'), '은장회 0명, 봉사회 1명, 어머니회 0명, 청년회 0명');
+  assert.equal(url.searchParams.get('entry.202'), '은장회 0명, 봉사회 0명, 어머니회 0명, 청년회 0명');
 });
 
 test('취소하면 준비 탭을 닫고 설문으로 이동하지 않는다', async () => {

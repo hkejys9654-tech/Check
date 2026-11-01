@@ -3963,6 +3963,7 @@ async function init() {
           monthlyActivity,
           localRecords: allAttendanceRecords[district] || {},
           pendingWrites: readPendingAttendanceWrites(),
+          roster: getFullRosterForDistrict(district),
         }),
       };
     },

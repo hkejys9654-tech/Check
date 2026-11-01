@@ -16,11 +16,32 @@ function uniqueCount(values) {
   return Array.isArray(values) ? new Set(values.filter((value) => value !== '' && value != null)).size : 0;
 }
 
-function attendanceCount(submission) {
-  return CAT_NAMES.reduce((sum, category) => {
+function emptyCategoryCounts() {
+  return Object.fromEntries(CAT_NAMES.map((category) => [category, 0]));
+}
+
+function submissionCategoryCounts(submission) {
+  return Object.fromEntries(CAT_NAMES.map((category) => {
     const data = submission?.출석데이터?.[category] || {};
-    return sum + (optionalNumber(data.인원) ?? uniqueCount(data.출석ID ?? data.출석));
-  }, 0);
+    const present = Array.isArray(data.출석ID) ? data.출석ID : data.출석;
+    return [category, optionalNumber(data.인원) ?? uniqueCount(present)];
+  }));
+}
+
+function recordCategoryCounts(record, categoryById) {
+  const counts = emptyCategoryCounts();
+  const ids = new Set(record.filter((value) => value !== '' && value != null).map(String));
+  ids.forEach((id) => {
+    const category = categoryById.get(id);
+    if (category) counts[category] += 1;
+  });
+  return counts;
+}
+
+function formatCategoryAverages(counts) {
+  return CAT_NAMES.map((category) =>
+    `${category} ${Math.ceil(optionalNumber(counts?.[category]) ?? 0)}명`,
+  ).join(', ');
 }
 
 function registeredCount(submission) {
@@ -34,16 +55,25 @@ export function isValidReportMonth(month) {
   return /^\d{4}-(0[1-9]|1[0-2])$/.test(String(month || ''));
 }
 
-export function calculateMonthlyFormStats({ district, month, submissions = [], localRecords = {}, pendingWrites = {}, monthlyActivity = null }) {
+export function calculateMonthlyFormStats({ district, month, submissions = [], localRecords = {}, pendingWrites = {}, monthlyActivity = null, roster = [] }) {
   if (!isValidReportMonth(month)) throw new Error('대상 월을 선택해주세요.');
   const sessions = new Map();
+  // 비활성 인원도 과거 출석을 분류할 수 있도록 전체 명단의 ID와 소속 회를 사용합니다.
+  const categoryById = new Map();
+  (Array.isArray(roster) ? roster : []).forEach((person) => {
+    const id = person?.id ?? person?.memberId;
+    const category = person?.cat ?? person?.구분;
+    if (id != null && String(id) && CAT_NAMES.includes(category)) {
+      categoryById.set(String(id), category);
+    }
+  });
   const belongsToMonth = (date, type) => isValidDateKey(date) && date.startsWith(`${month}-`) && MEETING_TYPES.includes(type);
 
   // 서버에 아직 없는 기기 기록도 포함합니다. 같은 회차의 서버 기록은 관리자 수정값을 우선합니다.
   Object.entries(localRecords).forEach(([date, dayRecords]) => {
     Object.entries(dayRecords || {}).forEach(([type, record]) => {
       if (belongsToMonth(date, type) && Array.isArray(record)) {
-        sessions.set(`${date}|${type}`, { date, type, count: uniqueCount(record) });
+        sessions.set(`${date}|${type}`, { date, type, count: uniqueCount(record), byCat: recordCategoryCounts(record, categoryById) });
       }
     });
   });
@@ -52,7 +82,13 @@ export function calculateMonthlyFormStats({ district, month, submissions = [], l
     item && (!item.구역 || item.구역 === district) && belongsToMonth(item.날짜, item.모임),
   );
   monthSubmissions.forEach((item) => {
-    sessions.set(`${item.날짜}|${item.모임}`, { date: item.날짜, type: item.모임, count: attendanceCount(item) });
+    const byCat = submissionCategoryCounts(item);
+    sessions.set(`${item.날짜}|${item.모임}`, {
+      date: item.날짜,
+      type: item.모임,
+      count: CAT_NAMES.reduce((sum, category) => sum + byCat[category], 0),
+      byCat,
+    });
   });
 
   // 서버 전송 대기 중인 최신 저장/삭제가 서버의 오래된 값보다 우선합니다.
@@ -60,12 +96,22 @@ export function calculateMonthlyFormStats({ district, month, submissions = [], l
     if (!entry || entry.district !== district || !belongsToMonth(entry.date, entry.type)) return;
     const key = `${entry.date}|${entry.type}`;
     if (entry.op === 'delete') sessions.delete(key);
-    else if (entry.op === 'save') sessions.set(key, { date: entry.date, type: entry.type, count: uniqueCount(entry.record) });
+    else if (entry.op === 'save') {
+      const record = Array.isArray(entry.record) ? entry.record : [];
+      sessions.set(key, { date: entry.date, type: entry.type, count: uniqueCount(record), byCat: recordCategoryCounts(record, categoryById) });
+    }
   });
 
   const average = (type) => {
     const values = [...sessions.values()].filter((item) => item.type === type);
     return values.length ? Math.ceil(values.reduce((sum, item) => sum + item.count, 0) / values.length) : 0;
+  };
+  const averageByCategory = (type) => {
+    const values = [...sessions.values()].filter((item) => item.type === type);
+    return Object.fromEntries(CAT_NAMES.map((category) => [
+      category,
+      values.length ? Math.ceil(values.reduce((sum, item) => sum + item.byCat[category], 0) / values.length) : 0,
+    ]));
   };
   const latest = [...monthSubmissions].sort((a, b) => b.날짜.localeCompare(a.날짜))[0];
   const officialTotal = optionalNumber(monthlyActivity?.관리자확정총원);
@@ -75,6 +121,9 @@ export function calculateMonthlyFormStats({ district, month, submissions = [], l
     gathering: average('구역모임'),
     sunday: average('주일말씀'),
     wednesday: average('수요말씀'),
+    sundayByCat: averageByCategory('주일말씀'),
+    wednesdayByCat: averageByCategory('수요말씀'),
+    gatheringByCat: averageByCategory('구역모임'),
     total: officialTotal ?? leaderTotal ?? registeredCount(latest),
     evangelism: Array.isArray(monthlyActivity?.전도) ? monthlyActivity.전도.length : 0,
     visits: Array.isArray(monthlyActivity?.심방) ? monthlyActivity.심방.length : 0,
@@ -101,12 +150,15 @@ export function matchGoogleFormItems(items, values) {
     seen.add(entry);
     const title = String(item.title || `${index + 1}번 문항`);
     const keywordTitle = title.replace(/\s+/g, '');
-    // 실제 9월 폼에는 합계 외에 은장회·봉사회 등의 구분 내역 문항이 있습니다.
-    // 전체 평균 숫자를 이 상세 문항에 중복 입력하지 않습니다.
+    // 회별 상세 문항에는 전체 합계 대신 각 회의 월평균을 입력합니다.
     const requiresBreakdown = /(?:회별|범주별|부서별)/.test(keywordTitle)
       && /(?:구분|은장회|봉사회|어머니회|청년회)/.test(keywordTitle);
     if (requiresBreakdown) {
-      return { title, entry, key: null, value: '', fallback: false, skipped: true };
+      let key = null;
+      if (keywordTitle.includes('구역모임')) key = 'gatheringByCat';
+      else if (keywordTitle.includes('주일')) key = 'sundayByCat';
+      else if (keywordTitle.includes('수요')) key = 'wednesdayByCat';
+      return { title, entry, key, value: key ? formatCategoryAverages(values[key]) : '', fallback: false, skipped: !key };
     }
     let key;
     if (keywordTitle.includes('구역모임')) key = 'gathering';
