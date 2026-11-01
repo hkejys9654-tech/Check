@@ -1144,12 +1144,13 @@
 
         .google-form-export h3 { color: var(--navy); font-size: 1rem; margin-bottom: 12px; }
         .google-form-export label { display: block; font-size: .85rem; font-weight: 850; margin: 12px 0 6px; }
-        .google-form-export input {
+        .google-form-export input, .google-form-export textarea {
             width: 100%; min-width: 0; padding: 11px 12px;
             border: 2px solid var(--line); border-radius: 10px;
-            background: white; color: var(--text); font-size: 16px;
+            background: white; color: var(--text); font-size: 16px; font-family: inherit;
         }
-        .google-form-export input:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+        .google-form-export textarea { min-height: 78px; line-height: 1.5; resize: vertical; }
+        .google-form-export input:focus-visible, .google-form-export textarea:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
         .google-form-export .btn-save { margin-top: 14px; }
         .google-form-export .help-text { margin-top: 10px; line-height: 1.6; }
         .google-form-export .is-error { color: var(--danger); }
@@ -2594,8 +2595,8 @@
             <div id="stats-container"></div>
             <section class="google-form-export" id="google-form-export" aria-labelledby="google-form-heading" aria-busy="false">
                 <h3 id="google-form-heading">구글 설문 자동 입력</h3>
-                <label for="google-form-link">이번 달 구글 설문 링크</label>
-                <input id="google-form-link" type="url" inputmode="url" placeholder="https://forms.gle/..." autocomplete="off" aria-describedby="google-form-status">
+                <label for="google-form-link">이번 달 구글 설문 링크 또는 안내문</label>
+                <textarea id="google-form-link" rows="3" placeholder="안내문을 통째로 붙여넣어도 설문 주소만 자동으로 찾습니다." autocomplete="off" spellcheck="false" aria-describedby="google-form-status"></textarea>
                 <label for="google-form-author">작성자 이름</label>
                 <input id="google-form-author" type="text" placeholder="작성자 이름" autocomplete="name">
                 <label for="google-form-month">대상 월</label>
@@ -2682,6 +2683,6 @@
 
 <div class="prayer-capture-root" id="prayer-capture-root"></div>
 
-<script type="module" src="./js/index-app.js?v=2026.11.01-inline-preview"></script>
+<script type="module" src="./js/index-app.js?v=2026.11.01-form-link-extraction"></script>
 </body>
 </html>

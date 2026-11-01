@@ -141,6 +141,19 @@ export function normalizeGoogleFormUrl(value, { allowShort = true } = {}) {
   return url.href;
 }
 
+export function extractGoogleFormUrl(value) {
+  const text = String(value || '').replace(/[\u200B-\u200D\uFEFF]/g, '');
+  // 공지문·괄호·마크다운에 섞인 URL도 찾되, 다른 사이트의 URL은 사용하지 않습니다.
+  const candidates = text.match(/https?:\/\/[^\s<>"'`\[\]{}()（）「」『』【】]+/gi) || [];
+  for (const candidate of candidates) {
+    const cleaned = candidate.replace(/[.,!?;:…。，！？；：〉》]+$/u, '');
+    try {
+      return normalizeGoogleFormUrl(cleaned);
+    } catch { /* 관련 없는 링크는 건너뛰고 다음 설문 주소를 찾습니다. */ }
+  }
+  throw new Error('안내문에서 구글 설문 주소를 찾지 못했습니다.');
+}
+
 export function matchGoogleFormItems(items, values) {
   if (!Array.isArray(items) || !items.length) throw new Error('설문 문항이 없습니다.');
   const seen = new Set();

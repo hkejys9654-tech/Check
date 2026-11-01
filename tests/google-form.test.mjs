@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import vm from 'node:vm';
-import { calculateMonthlyFormStats, matchGoogleFormItems, buildPrefilledGoogleFormUrl, normalizeGoogleFormUrl } from '../js/google-form-utils.js';
+import { calculateMonthlyFormStats, matchGoogleFormItems, buildPrefilledGoogleFormUrl, normalizeGoogleFormUrl, extractGoogleFormUrl } from '../js/google-form-utils.js';
 import { initGoogleFormExport } from '../js/google-form-export.js';
 import { localMonthKey, shiftMonthKey } from '../js/date-utils.js';
 import { CAT_NAMES } from '../js/config.js';
@@ -11,6 +11,15 @@ const district = '11구역';
 const month = '2026-10';
 const viewUrl = 'https://docs.google.com/forms/d/e/test-form/viewform';
 const proxyUrl = 'https://script.google.com/macros/s/test-deployment/exec';
+const announcement = `안녕하세요?
+한주간 대집회로 수고가 많으십니다.
+
+이번주 전체 임원 모임을 앞두고 10월 구역 통계를 정리합니다.
+구역장님께서는 하단의 링크에 10월 통계 입력 부탁드립니다.
+
+https://forms.gle/Gp1FqAscK9ZSLkbGA
+
+-오늘 부탁드립니다 ^^-`;
 const values = {
   gathering: 4, sunday: 3, wednesday: 3, total: 28, evangelism: 0, visits: 2, author: '테스트 & 이름', district,
   sundayByCat: { 은장회: 2, 봉사회: 1, 어머니회: 0, 청년회: 1 },
@@ -204,6 +213,25 @@ test('구글 설문 이외 목적지와 중복 entry, 잘못된 월을 거부한
   assert.throws(() => calculateMonthlyFormStats({ district, month: '2026-13' }));
 });
 
+test('사용자가 보내준 안내문 전체에서 설문 주소만 추출한다', () => {
+  assert.equal(extractGoogleFormUrl(announcement), 'https://forms.gle/Gp1FqAscK9ZSLkbGA');
+});
+
+test('괄호·마크다운·끝 문장부호가 섞인 단축/전체 설문 주소도 읽는다', () => {
+  assert.equal(extractGoogleFormUrl('작성해주세요 (https://forms.gle/test-form). 감사합니다.'), 'https://forms.gle/test-form');
+  assert.equal(extractGoogleFormUrl(`설문: [여기](${viewUrl}?usp=sf_link)`), `${viewUrl}?usp=sf_link`);
+  assert.equal(extractGoogleFormUrl('입력: 「https://forms.gle/test-form」。'), 'https://forms.gle/test-form');
+  assert.equal(extractGoogleFormUrl('https://forms.gle/test-\u200Bform\n-오늘 부탁드립니다-'), 'https://forms.gle/test-form');
+});
+
+test('다른 사이트 주소를 건너뛰고 첫 번째 유효한 구글 설문을 고른다', () => {
+  const text = 'https://example.com/notice https://forms.gle.evil.example/test https://forms.gle/first https://forms.gle/second';
+  assert.equal(extractGoogleFormUrl(text), 'https://forms.gle/first');
+  assert.throws(() => extractGoogleFormUrl('https://evil.example/?next=https://forms.gle/test-form'));
+  assert.throws(() => extractGoogleFormUrl('http://forms.gle/test-form'));
+  assert.throws(() => extractGoogleFormUrl('주소는 다음에 보내겠습니다.'));
+});
+
 class Element {
   value = ''; disabled = false; textContent = ''; events = {}; attributes = {};
   children = []; hidden = false;
@@ -266,6 +294,41 @@ test('링크와 이름은 새로 초기화해도 저장된 값을 복원한다',
   const restored = createUi({ saved: ui.saved });
   assert.equal(restored.elements['google-form-link'].value, 'https://forms.gle/test-form');
   assert.equal(restored.elements['google-form-author'].value, values.author);
+});
+
+test('공지문을 붙이면 주소만 입력·저장·조회하고 선택한 대상 월은 유지한다', async () => {
+  const ui = createUi(); await ui.setUp();
+  ui.elements['google-form-month'].value = '2026-09';
+  await ui.elements['google-form-month'].trigger('change');
+  ui.elements['google-form-link'].value = announcement;
+  await ui.elements['google-form-link'].trigger('input');
+  assert.equal(ui.elements['google-form-link'].value, 'https://forms.gle/Gp1FqAscK9ZSLkbGA');
+  assert.equal(ui.elements['google-form-month'].value, '2026-09');
+  const restored = createUi({ saved: ui.saved });
+  assert.equal(restored.elements['google-form-link'].value, 'https://forms.gle/Gp1FqAscK9ZSLkbGA');
+  await ui.send();
+  const request = new URL(ui.calls.find((call) => call[0] === 'fetch')[1]);
+  assert.equal(request.searchParams.get('url'), 'https://forms.gle/Gp1FqAscK9ZSLkbGA');
+  assert.ok(!request.href.includes(encodeURIComponent('안녕하세요')));
+  assert.equal(ui.elements['google-form-preview'].hidden, false);
+  assert.ok(!ui.calls.some((call) => ['open', 'confirm', 'navigate'].includes(call[0])));
+});
+
+test('예전에 저장한 공지문도 복원할 때 설문 주소만 정리한다', () => {
+  const ui = createUi({ saved: [['guAttendance_googleForm_v1', JSON.stringify({ link: announcement, author: '테스트' })]] });
+  assert.equal(ui.elements['google-form-link'].value, 'https://forms.gle/Gp1FqAscK9ZSLkbGA');
+  assert.equal(ui.elements['google-form-author'].value, '테스트');
+});
+
+test('주소가 없는 공지문은 보존하고 잘못된 서버 요청을 보내지 않는다', async () => {
+  const ui = createUi(); await ui.setUp();
+  const text = '안녕하세요? 통계 입력을 부탁드립니다. 주소는 다음에 보내겠습니다.';
+  ui.elements['google-form-link'].value = text;
+  await ui.elements['google-form-link'].trigger('input');
+  await ui.send();
+  assert.equal(ui.elements['google-form-link'].value, text);
+  assert.equal(ui.calls.length, 0);
+  assert.equal(ui.elements['google-form-preview'].hidden, true);
 });
 
 test('조회하면 새 창이나 확인창 없이 같은 화면에 입력값을 표시한다', async () => {

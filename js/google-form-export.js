@@ -4,10 +4,11 @@ export const FORM_PROXY_URL = 'https://script.google.com/macros/s/AKfycbxloGA4sB
 import { localMonthKey, shiftMonthKey } from './date-utils.js';
 import {
   buildPrefilledGoogleFormUrl,
+  extractGoogleFormUrl,
   isValidReportMonth,
   matchGoogleFormItems,
   normalizeGoogleFormUrl,
-} from './google-form-utils.js';
+} from './google-form-utils.js?v=2026.11.01-form-link-extraction';
 
 const STORAGE_KEY = 'guAttendance_googleForm_v1';
 const READ_ERROR = '설문을 읽지 못했어요. 링크를 확인해 주세요';
@@ -59,7 +60,14 @@ export function initGoogleFormExport({ root = document, storage = localStorage, 
       ? '이번 달에 받은 구글 설문 링크를 입력해주세요.'
       : !proxyUrl ? '설문 연결 설정이 준비되지 않았습니다.' : '입력값 확인을 눌러주세요.');
   };
-  linkInput.addEventListener('input', saveInputs);
+  const readLinkInput = () => {
+    try {
+      const extracted = extractGoogleFormUrl(linkInput.value);
+      if (linkInput.value !== extracted) linkInput.value = extracted;
+    } catch { /* 주소가 아직 없거나 입력 중이면 원문을 그대로 둡니다. */ }
+    saveInputs();
+  };
+  linkInput.addEventListener('input', readLinkInput);
   authorInput.addEventListener('input', saveInputs);
   monthInput.addEventListener('change', () => {
     clearPreview();
@@ -69,7 +77,7 @@ export function initGoogleFormExport({ root = document, storage = localStorage, 
     clearPreview();
     if (!busy) setStatus('변경한 구역의 입력값을 다시 확인해주세요.');
   });
-  saveInputs();
+  readLinkInput();
 
   button.addEventListener('click', async () => {
     if (busy || !linkInput.value.trim()) return;
@@ -84,7 +92,7 @@ export function initGoogleFormExport({ root = document, storage = localStorage, 
     }
     let requestUrl;
     try {
-      const formLink = normalizeGoogleFormUrl(linkInput.value);
+      const formLink = extractGoogleFormUrl(linkInput.value);
       requestUrl = new URL(proxyUrl);
       if (requestUrl.protocol !== 'https:') throw new Error('설문 연결 주소를 확인해주세요.');
       requestUrl.searchParams.set('url', formLink);
