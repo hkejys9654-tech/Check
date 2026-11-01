@@ -20,7 +20,12 @@ export function initGoogleFormExport({ root = document, storage = localStorage, 
   const monthInput = root.getElementById('google-form-month');
   const button = root.getElementById('btn-google-form-export');
   const status = root.getElementById('google-form-status');
+  const preview = root.getElementById('google-form-preview');
+  const previewTitle = root.getElementById('google-form-preview-title');
+  const previewItems = root.getElementById('google-form-preview-items');
   let busy = false;
+  let preparedUrl = '';
+  let revision = 0;
   try {
     const saved = JSON.parse(storage.getItem(STORAGE_KEY) || '{}');
     linkInput.value = String(saved.link || '');
@@ -34,27 +39,45 @@ export function initGoogleFormExport({ root = document, storage = localStorage, 
   };
   const updateButton = () => {
     button.disabled = busy || !linkInput.value.trim();
-    button.textContent = busy ? '설문을 읽는 중…' : '구글 설문으로 전송';
+    button.textContent = busy ? '입력값을 불러오는 중…' : preparedUrl ? '구글 설문에서 제출' : '입력값 확인';
     panel.setAttribute('aria-busy', String(busy));
+  };
+  const clearPreview = () => {
+    revision += 1;
+    preparedUrl = '';
+    preview.hidden = true;
+    previewTitle.textContent = '';
+    previewItems.replaceChildren();
+    updateButton();
   };
   const saveInputs = () => {
     try {
       storage.setItem(STORAGE_KEY, JSON.stringify({ link: linkInput.value, author: authorInput.value }));
     } catch { /* 저장공간을 사용할 수 없어도 현재 입력으로 전송할 수 있습니다. */ }
-    updateButton();
+    clearPreview();
     setStatus(!linkInput.value.trim()
       ? '이번 달에 받은 구글 설문 링크를 입력해주세요.'
-      : !proxyUrl ? '설문 연결 설정이 준비되지 않았습니다.' : '입력값을 확인한 뒤 설문이 열립니다.');
+      : !proxyUrl ? '설문 연결 설정이 준비되지 않았습니다.' : '입력값 확인을 눌러주세요.');
   };
   linkInput.addEventListener('input', saveInputs);
   authorInput.addEventListener('input', saveInputs);
   monthInput.addEventListener('change', () => {
+    clearPreview();
     if (!busy) setStatus('선택한 월의 통계로 입력합니다.');
+  });
+  root.getElementById('district-select')?.addEventListener('change', () => {
+    clearPreview();
+    if (!busy) setStatus('변경한 구역의 입력값을 다시 확인해주세요.');
   });
   saveInputs();
 
   button.addEventListener('click', async () => {
     if (busy || !linkInput.value.trim()) return;
+    if (preparedUrl) {
+      // 확인한 값으로 현재 화면에서 이동합니다. 별도 탭이나 확인창을 띄우지 않습니다.
+      host.location.assign(preparedUrl);
+      return;
+    }
     if (!proxyUrl) {
       setStatus('설문 연결 설정이 준비되지 않았습니다. 관리자에게 문의해주세요.', true);
       return;
@@ -82,15 +105,7 @@ export function initGoogleFormExport({ root = document, storage = localStorage, 
       return;
     }
 
-    // 사용자 클릭 처리 중, 첫 await 이전에 열어 모바일 팝업 차단을 피합니다.
-    const popup = host.open('about:blank', '_blank');
-    if (!popup) {
-      setStatus('팝업이 차단됐어요. 팝업을 허용한 뒤 다시 눌러주세요.', true);
-      return;
-    }
-    popup.opener = null;
-    popup.document.title = '구글 설문 준비 중';
-    popup.document.body.textContent = '설문을 읽고 있습니다. 출석 앱에서 입력값을 확인해주세요.';
+    const requestRevision = revision;
     busy = true;
     [linkInput, authorInput, monthInput].forEach((input) => { input.disabled = true; });
     updateButton();
@@ -98,7 +113,6 @@ export function initGoogleFormExport({ root = document, storage = localStorage, 
     const abort = new AbortController();
     const timer = host.setTimeout(() => abort.abort(), 30000);
     let readingForm = true;
-    const closePopup = () => { if (!popup.closed) popup.close(); };
     try {
       const response = await host.fetch(requestUrl.href, {
         method: 'GET', credentials: 'omit', redirect: 'follow', signal: abort.signal,
@@ -113,21 +127,29 @@ export function initGoogleFormExport({ root = document, storage = localStorage, 
       const report = await loadReport(month);
       const matches = matchGoogleFormItems(form.items, { ...report.values, author, district: report.district });
       const prefilledUrl = buildPrefilledGoogleFormUrl(form.viewUrl, matches);
-      if (popup.closed) {
-        setStatus('설문 준비 탭이 닫혔어요. 다시 눌러주세요.', true);
+      if (requestRevision !== revision) {
+        setStatus('선택 내용이 바뀌었습니다. 입력값을 다시 확인해주세요.');
         return;
       }
-      const preview = matches.map((item, index) => `${index + 1}. ${item.title}${item.fallback ? ' [순서로 매칭]' : ''}\n   → ${item.skipped ? '직접 입력' : item.value}`).join('\n\n');
-      const confirmed = host.confirm(`${report.district} · ${month} 월간 통계\n\n${preview}\n\n이 값으로 설문을 열까요?\n설문에서 확인 후 직접 제출해주세요.`);
-      if (!confirmed) {
-        closePopup();
-        setStatus('설문 열기를 취소했습니다.');
-        return;
-      }
-      popup.location.replace(prefilledUrl);
-      setStatus('통계가 채워진 설문을 열었습니다. 설문에서 확인 후 직접 제출해주세요.');
+      previewTitle.textContent = `${report.district} · ${month} 월간 통계`;
+      previewItems.replaceChildren();
+      matches.forEach((item, index) => {
+        const row = root.createElement('div');
+        row.className = 'google-form-preview-item';
+        const title = root.createElement('dt');
+        title.textContent = `${index + 1}. ${item.title}${item.fallback ? ' [순서로 매칭]' : ''}`;
+        const value = root.createElement('dd');
+        value.textContent = item.skipped ? '직접 입력' : item.value;
+        row.append(title, value);
+        previewItems.append(row);
+      });
+      preparedUrl = prefilledUrl;
+      preview.hidden = false;
+      setStatus('값을 확인한 뒤 아래 버튼을 누르면 현재 화면에서 구글 설문이 열립니다.');
+      previewTitle.focus({ preventScroll: true });
+      preview.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
     } catch (error) {
-      closePopup();
+      clearPreview();
       setStatus(readingForm ? READ_ERROR : '월간 통계를 불러오지 못했어요. 인터넷 연결을 확인한 뒤 다시 눌러주세요.', true);
     } finally {
       host.clearTimeout(timer);

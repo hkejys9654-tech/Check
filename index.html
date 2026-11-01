@@ -1153,6 +1153,12 @@
         .google-form-export .btn-save { margin-top: 14px; }
         .google-form-export .help-text { margin-top: 10px; line-height: 1.6; }
         .google-form-export .is-error { color: var(--danger); }
+        .google-form-preview { margin-top: 16px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: #f8fbff; }
+        .google-form-preview h4 { color: var(--navy); font-size: .95rem; margin-bottom: 6px; }
+        .google-form-preview-item { padding: 10px 0; border-bottom: 1px solid var(--line); }
+        .google-form-preview-item:last-child { border-bottom: 0; }
+        .google-form-preview-item dt { font-size: .82rem; color: #607086; line-height: 1.5; white-space: pre-line; overflow-wrap: anywhere; }
+        .google-form-preview-item dd { margin-top: 5px; font-weight: 850; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
 
         .stats-month-title {
             font-size: 0.95rem;
@@ -2594,8 +2600,12 @@
                 <input id="google-form-author" type="text" placeholder="작성자 이름" autocomplete="name">
                 <label for="google-form-month">대상 월</label>
                 <input id="google-form-month" type="month">
-                <p class="help-text">현재 선택한 구역의 월간 통계를 입력합니다. 평균은 올림하며, 설문에서 확인 후 직접 제출해주세요.</p>
-                <button class="btn-save" id="btn-google-form-export" type="button" disabled>구글 설문으로 전송</button>
+                <p class="help-text">현재 선택한 구역의 월간 통계를 입력합니다. 아래에서 입력값을 확인한 뒤 구글 설문에서 제출해주세요.</p>
+                <div class="google-form-preview" id="google-form-preview" hidden aria-live="polite">
+                    <h4 id="google-form-preview-title" tabindex="-1"></h4>
+                    <dl id="google-form-preview-items"></dl>
+                </div>
+                <button class="btn-save" id="btn-google-form-export" type="button" disabled>입력값 확인</button>
                 <p class="help-text" id="google-form-status" role="status" aria-live="polite">이번 달에 받은 구글 설문 링크를 입력해주세요.</p>
             </section>
         </div>
@@ -2672,6 +2682,6 @@
 
 <div class="prayer-capture-root" id="prayer-capture-root"></div>
 
-<script type="module" src="./js/index-app.js"></script>
+<script type="module" src="./js/index-app.js?v=2026.11.01-inline-preview"></script>
 </body>
 </html>

@@ -28,7 +28,7 @@ import {
   setPendingWrite,
 } from './sync-queue.js';
 import { escapeAttribute, escapeHtml as escapeHtmlValue, installAccessibleModals } from './ui-utils.js';
-import { initGoogleFormExport } from './google-form-export.js';
+import { initGoogleFormExport } from './google-form-export.js?v=2026.11.01-inline-preview';
 import { calculateMonthlyFormStats } from './google-form-utils.js';
 
 // 기존 앱 함수들의 호출부를 단계적으로 유지하면서 Firebase 초기화는

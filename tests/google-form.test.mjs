@@ -206,35 +206,48 @@ test('구글 설문 이외 목적지와 중복 entry, 잘못된 월을 거부한
 
 class Element {
   value = ''; disabled = false; textContent = ''; events = {}; attributes = {};
+  children = []; hidden = false;
   classList = { toggle() {} };
   addEventListener(type, callback) { this.events[type] = callback; }
   setAttribute(name, value) { this.attributes[name] = value; }
+  append(...children) { this.children.push(...children); }
+  replaceChildren(...children) { this.children = [...children]; }
   focus() { this.focused = true; }
   async trigger(type) { await this.events[type]?.(); }
 }
 
+function elementText(element) {
+  return [element.textContent, ...element.children.map(elementText)].filter(Boolean).join('\n');
+}
+
 function createUi(options = {}) {
-  const ids = ['google-form-export', 'google-form-link', 'google-form-author', 'google-form-month', 'btn-google-form-export', 'google-form-status'];
+  const ids = ['google-form-export', 'google-form-link', 'google-form-author', 'google-form-month', 'btn-google-form-export', 'google-form-status', 'google-form-preview', 'google-form-preview-title', 'google-form-preview-items', 'district-select'];
   const elements = Object.fromEntries(ids.map((id) => [id, new Element()]));
   const calls = [];
   const saved = new Map(options.saved || []);
   const storage = { getItem: (key) => saved.get(key) || null, setItem: (key, value) => saved.set(key, value) };
-  const popup = { closed: false, document: { title: '', body: {} }, location: { replace(url) { calls.push(['navigate', url]); } }, close() { this.closed = true; calls.push(['close']); } };
   const host = {
-    open() { calls.push(['open']); return options.blocked ? null : popup; },
+    open() { calls.push(['open']); throw new Error('새 창을 열면 안 됩니다.'); },
+    location: { assign(url) { calls.push(['navigate', url]); } },
     fetch: async (url, init) => {
       calls.push(['fetch', url, init]);
       if (options.fetchError) throw new Error('network failure');
       return { ok: options.httpOk !== false, json: async () => options.form || form };
     },
-    confirm(message) { calls.push(['confirm', message]); return options.confirm !== false; },
+    confirm() { calls.push(['confirm']); throw new Error('별도 확인창을 열면 안 됩니다.'); },
     setTimeout, clearTimeout,
   };
-  initGoogleFormExport({ root: { getElementById: (id) => elements[id] }, storage, host,
+  initGoogleFormExport({ root: { getElementById: (id) => elements[id], createElement: () => new Element() }, storage, host,
     proxyUrl: options.proxyUrl ?? proxyUrl,
-    loadReport: async () => { calls.push(['report']); if (options.reportError) throw new Error('report failure'); return { district, values: options.values || values }; },
+    loadReport: async () => {
+      calls.push(['report']);
+      options.onReport?.();
+      if (options.reportGate) await options.reportGate;
+      if (options.reportError) throw new Error('report failure');
+      return { district, values: options.values || values };
+    },
   });
-  return { elements, calls, saved, popup, setUp: async () => {
+  return { elements, calls, saved, setUp: async () => {
     elements['google-form-link'].value = 'https://forms.gle/test-form';
     elements['google-form-author'].value = '테스트 & 이름';
     await elements['google-form-link'].trigger('input');
@@ -255,19 +268,32 @@ test('링크와 이름은 새로 초기화해도 저장된 값을 복원한다',
   assert.equal(restored.elements['google-form-author'].value, values.author);
 });
 
-test('클릭 즉시 빈 탭을 열고 조회·미리보기 확인 후 사전입력 설문으로 이동한다', async () => {
+test('조회하면 새 창이나 확인창 없이 같은 화면에 입력값을 표시한다', async () => {
   const ui = createUi(); await ui.setUp(); await ui.send();
-  assert.deepEqual(ui.calls.map((call) => call[0]), ['open', 'fetch', 'report', 'confirm', 'navigate']);
-  const request = new URL(ui.calls[1][1]);
+  assert.deepEqual(ui.calls.map((call) => call[0]), ['fetch', 'report']);
+  const request = new URL(ui.calls[0][1]);
   assert.equal(request.searchParams.get('url'), 'https://forms.gle/test-form');
   assert.ok(!request.searchParams.has('author'));
-  assert.equal(ui.calls[1][2].method, 'GET');
-  assert.match(ui.calls[3][1], /구역모임 평균\n   → 4/);
-  assert.equal(new URL(ui.calls[4][1]).searchParams.get('entry.106'), values.author);
+  assert.equal(ui.calls[0][2].method, 'GET');
+  assert.equal(ui.elements['google-form-preview'].hidden, false);
+  assert.match(ui.elements['google-form-preview-title'].textContent, /11구역/);
+  assert.match(elementText(ui.elements['google-form-preview-items']), /구역모임 평균\n4/);
+  assert.equal(ui.elements['btn-google-form-export'].textContent, '구글 설문에서 제출');
   assert.equal(ui.elements['btn-google-form-export'].disabled, false);
 });
 
-test('계산된 회별 값이 확인창과 사전입력 URL에 나타나며 직접 입력으로 표시하지 않는다', async () => {
+test('하단 버튼을 직접 눌렀을 때만 같은 창에서 채워진 설문으로 이동한다', async () => {
+  const ui = createUi(); await ui.setUp(); await ui.send();
+  assert.ok(!ui.calls.some((call) => call[0] === 'navigate'));
+  await ui.send();
+  assert.deepEqual(ui.calls.map((call) => call[0]), ['fetch', 'report', 'navigate']);
+  const url = new URL(ui.calls[2][1]);
+  assert.equal(url.searchParams.get('entry.106'), values.author);
+  assert.equal(url.pathname.endsWith('/viewform'), true);
+  assert.ok(ui.calls.filter((call) => call[0] === 'fetch').every((call) => call[2].method === 'GET'));
+});
+
+test('계산된 회별 값이 화면 내 미리보기와 사전입력 URL에 나타난다', async () => {
   const stats = calculateMonthlyFormStats({ district, month,
     roster: [{ id: 'b', cat: '봉사회' }],
     submissions: [submission('2026-10-04', '주일말씀', 3), submission('2026-10-11', '주일말씀', 4)],
@@ -276,34 +302,73 @@ test('계산된 회별 값이 확인창과 사전입력 URL에 나타나며 직�
   const detailedForm = { ok: true, viewUrl, items: ['주일말씀', '수요말씀', '구역모임'].map((type, index) => ({ title: `${type} 참석 숫자를 회별로 구분해주세요`, entry: String(index + 200) })) };
   const ui = createUi({ form: detailedForm, values: stats });
   await ui.setUp(); await ui.send();
-  const preview = ui.calls.find((call) => call[0] === 'confirm')[1];
+  const preview = elementText(ui.elements['google-form-preview-items']);
   assert.ok(!preview.includes('직접 입력'));
   assert.ok(preview.includes('은장회 4명, 봉사회 0명, 어머니회 0명, 청년회 0명'));
   assert.ok(preview.includes('은장회 0명, 봉사회 1명, 어머니회 0명, 청년회 0명'));
+  await ui.send();
   const url = new URL(ui.calls.find((call) => call[0] === 'navigate')[1]);
   assert.equal(url.searchParams.get('entry.200'), '은장회 4명, 봉사회 0명, 어머니회 0명, 청년회 0명');
   assert.equal(url.searchParams.get('entry.201'), '은장회 0명, 봉사회 1명, 어머니회 0명, 청년회 0명');
   assert.equal(url.searchParams.get('entry.202'), '은장회 0명, 봉사회 0명, 어머니회 0명, 청년회 0명');
 });
 
-test('취소하면 준비 탭을 닫고 설문으로 이동하지 않는다', async () => {
-  const ui = createUi({ confirm: false }); await ui.setUp(); await ui.send();
-  assert.equal(ui.popup.closed, true);
-  assert.ok(!ui.calls.some((call) => call[0] === 'navigate'));
+test('링크·작성자·월·구역 변경 시 이전 미리보기를 비우고 새로 조회한다', async () => {
+  for (const [id, event] of [['google-form-link', 'input'], ['google-form-author', 'input'], ['google-form-month', 'change'], ['district-select', 'change']]) {
+    const ui = createUi(); await ui.setUp(); await ui.send();
+    await ui.elements[id].trigger(event);
+    assert.equal(ui.elements['google-form-preview'].hidden, true);
+    assert.equal(ui.elements['google-form-preview-items'].children.length, 0);
+    assert.equal(ui.elements['btn-google-form-export'].textContent, '입력값 확인');
+    await ui.send();
+    assert.ok(!ui.calls.some((call) => call[0] === 'navigate'));
+    assert.equal(ui.calls.filter((call) => call[0] === 'fetch').length, 2);
+  }
 });
 
-test('프록시 미설정·팝업 차단이면 네트워크 요청하지 않는다', async () => {
+test('프록시가 미설정이면 네트워크 요청하지 않는다', async () => {
   const unconfigured = createUi({ proxyUrl: '' }); await unconfigured.setUp(); await unconfigured.send();
   assert.equal(unconfigured.calls.length, 0);
-  const blocked = createUi({ blocked: true }); await blocked.setUp(); await blocked.send();
-  assert.deepEqual(blocked.calls.map((call) => call[0]), ['open']);
-  assert.match(blocked.elements['google-form-status'].textContent, /팝업이 차단/);
+});
+
+test('로딩 중 중복 클릭을 막고 선택 내용이 바뀌면 오래된 결과를 버린다', async () => {
+  let release;
+  let reportStarted;
+  const reportGate = new Promise((resolve) => { release = resolve; });
+  const started = new Promise((resolve) => { reportStarted = resolve; });
+  const ui = createUi({ reportGate, onReport: reportStarted });
+  await ui.setUp();
+  const loading = ui.send();
+  await started;
+  assert.equal(ui.elements['btn-google-form-export'].disabled, true);
+  await ui.send();
+  assert.equal(ui.calls.filter((call) => call[0] === 'fetch').length, 1);
+  await ui.elements['district-select'].trigger('change');
+  release();
+  await loading;
+  assert.equal(ui.elements['google-form-preview'].hidden, true);
+  assert.equal(ui.elements['btn-google-form-export'].textContent, '입력값 확인');
+  assert.match(ui.elements['google-form-status'].textContent, /선택 내용이 바뀌/);
+});
+
+test('미리보기의 이름과 문항 제목은 HTML로 실행하지 않고 글자로 표시한다', async () => {
+  const literal = '<img src=x onerror=alert(1)>';
+  const ui = createUi({ form: { ok: true, viewUrl, items: [{ title: `작성자 이름 ${literal}`, entry: '88' }] } });
+  await ui.setUp();
+  ui.elements['google-form-author'].value = literal;
+  await ui.elements['google-form-author'].trigger('input');
+  await ui.send();
+  assert.equal(ui.elements['google-form-preview'].hidden, false);
+  const row = ui.elements['google-form-preview-items'].children[0];
+  assert.equal(row.children[0].textContent, `1. 작성자 이름 ${literal}`);
+  assert.equal(row.children[1].textContent, literal);
+  assert.equal(row.children[1].children.length, 0);
 });
 
 test('설문 읽기 실패 시 정확한 오류와 재시도 가능 상태로 복원한다', async () => {
   for (const failure of [{ fetchError: true }, { httpOk: false }, { form: { ok: false } }, { form: { ok: true, viewUrl, items: [] } }]) {
     const ui = createUi(failure); await ui.setUp(); await ui.send();
-    assert.equal(ui.popup.closed, true);
+    assert.equal(ui.elements['google-form-preview'].hidden, true);
     assert.equal(ui.elements['google-form-status'].textContent, '설문을 읽지 못했어요. 링크를 확인해 주세요');
     assert.equal(ui.elements['btn-google-form-export'].disabled, false);
   }
@@ -311,7 +376,7 @@ test('설문 읽기 실패 시 정확한 오류와 재시도 가능 상태로 �
 
 test('통계 조회 오류를 빈 통계 0으로 오인해 전송하지 않는다', async () => {
   const ui = createUi({ reportError: true }); await ui.setUp(); await ui.send();
-  assert.ok(!ui.calls.some((call) => call[0] === 'confirm' || call[0] === 'navigate'));
+  assert.ok(!ui.calls.some((call) => ['open', 'confirm', 'navigate'].includes(call[0])));
   assert.match(ui.elements['google-form-status'].textContent, /통계를 불러오지/);
 });
 
