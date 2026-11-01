@@ -92,6 +92,19 @@ export async function getDistrictRecords(district) {
   return snapshot.docs.map((item) => ({ id: item.id, ...item.data() }));
 }
 
+export async function getDistrictMonthRecords(district, monthKey) {
+  const bounds = monthBounds(monthKey);
+  if (!bounds || !/^\d{4}-(0[1-9]|1[0-2])$/.test(monthKey)) throw new Error('대상 월을 확인해주세요.');
+  const api = await ensureFirebase();
+  const source = api.query(
+    api.collection(db, 'submissions', district, 'records'),
+    api.where(api.documentId(), '>=', bounds.start),
+    api.where(api.documentId(), '<', bounds.end),
+  );
+  const snapshot = await withNetworkTimeout(api.getDocs(source));
+  return snapshot.docs.map((item) => ({ id: item.id, ...item.data() }));
+}
+
 export async function getRoster(district) {
   const api = await ensureFirebase();
   const snapshot = await withNetworkTimeout(api.getDoc(api.doc(db, 'rosters', district)));

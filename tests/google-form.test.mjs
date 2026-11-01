@@ -1,0 +1,233 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import test from 'node:test';
+import vm from 'node:vm';
+import { calculateMonthlyFormStats, matchGoogleFormItems, buildPrefilledGoogleFormUrl, normalizeGoogleFormUrl } from '../js/google-form-utils.js';
+import { initGoogleFormExport } from '../js/google-form-export.js';
+import { localMonthKey, shiftMonthKey } from '../js/date-utils.js';
+
+const district = '11구역';
+const month = '2026-10';
+const viewUrl = 'https://docs.google.com/forms/d/e/test-form/viewform';
+const proxyUrl = 'https://script.google.com/macros/s/test-deployment/exec';
+const values = { gathering: 4, sunday: 3, wednesday: 3, total: 28, evangelism: 0, visits: 2, author: '테스트 & 이름', district };
+const titles = ['구역모임 평균', '주일 평균', '수요 평균', '총원', '전도', '심방', '작성자 이름', '몇 구역인가요?'];
+const form = { ok: true, viewUrl, items: titles.map((title, index) => ({ title, entry: String(index + 100) })) };
+const submission = (date, type, count, total = 20) => ({ 구역: district, 날짜: date, 모임: type, 출석데이터: { 은장회: { 인원: count, 전체: Array(total).fill('명단') } } });
+
+test('월·구역을 분리하고 각 모임의 평균을 합산 후 한 번 올림한다', () => {
+  const actual = calculateMonthlyFormStats({ district, month, submissions: [
+    submission('2026-10-02', '구역모임', 3), submission('2026-10-09', '구역모임', 4),
+    submission('2026-10-04', '주일말씀', 2), submission('2026-10-11', '주일말씀', 3),
+    submission('2026-10-07', '수요말씀', 3), submission('2026-09-30', '수요말씀', 90),
+    { ...submission('2026-10-14', '수요말씀', 99), 구역: '12구역' },
+  ], monthlyActivity: { 관리자확정총원: 28, 구역장입력총원: 30, 전도: [], 심방: [{}, {}] } });
+  assert.deepEqual(actual, { gathering: 4, sunday: 3, wednesday: 3, total: 28, evangelism: 0, visits: 2 });
+});
+
+test('빈 값은 0이고 총원 0도 유효한 확정값으로 유지한다', () => {
+  assert.deepEqual(calculateMonthlyFormStats({ district, month }), { gathering: 0, sunday: 0, wednesday: 0, total: 0, evangelism: 0, visits: 0 });
+  assert.equal(calculateMonthlyFormStats({ district, month, monthlyActivity: { 관리자확정총원: 0, 구역장입력총원: 20 } }).total, 0);
+});
+
+test('총원은 구역장 값 다음으로 대상 월의 마지막 출석 명단을 사용한다', () => {
+  const submissions = [submission('2026-10-04', '주일말씀', 2, 10), submission('2026-10-11', '주일말씀', 3, 21)];
+  assert.equal(calculateMonthlyFormStats({ district, month, submissions }).total, 21);
+  assert.equal(calculateMonthlyFormStats({ district, month, submissions, monthlyActivity: { 관리자확정총원: '', 구역장입력총원: 30 } }).total, 30);
+});
+
+test('관리자가 고친 서버 인원과 저장 대기 중인 최신 로컬 저장·삭제를 반영한다', () => {
+  const actual = calculateMonthlyFormStats({ district, month,
+    submissions: [submission('2026-10-04', '주일말씀', 10), submission('2026-10-11', '주일말씀', 20), submission('2026-10-18', '주일말씀', 5)],
+    localRecords: { '2026-10-04': { 주일말씀: ['old-local'] } },
+    pendingWrites: {
+      one: { op: 'save', district, date: '2026-10-11', type: '주일말씀', record: ['a', 'b', 'b'] },
+      two: { op: 'delete', district, date: '2026-10-18', type: '주일말씀' },
+    },
+  });
+  assert.equal(actual.sunday, 6); // (서버 10 + 최신 기기 2) / 2
+});
+
+test('구역모임·이름 키워드가 구역보다 우선하고 문항 순서가 달라도 제목으로 매칭한다', () => {
+  const matches = matchGoogleFormItems([form.items[7], form.items[6], form.items[0], form.items[3]], values);
+  assert.deepEqual(matches.map((item) => item.value), [district, values.author, '4', '28']);
+  assert.ok(matches.every((item) => !item.fallback));
+});
+
+test('알 수 없는 제목은 1~8번 순서로 매칭하고 추가 문항은 직접 입력하게 남긴다', () => {
+  const matches = matchGoogleFormItems(Array.from({ length: 9 }, (_, index) => ({ title: `질문 ${index + 1}`, entry: index })), values);
+  assert.deepEqual(matches.slice(0, 8).map((item) => item.value), ['4', '3', '3', '28', '0', '2', values.author, district]);
+  assert.ok(matches[0].fallback);
+  assert.ok(matches[8].skipped);
+});
+
+test('실제 폼의 회별 구분 내역 3문항에 전체 평균을 잘못 입력하지 않는다', () => {
+  const titles = [
+    '몇 구역의 내용인가요? (예시: 11구역)',
+    '작성자의 이름을 알려주세요',
+    '현재 구역의 총원은 몇명인가요?',
+    '이번달 구역의 "주일말씀" 평균 참석 숫자는 몇명인가요?',
+    '주일말씀 참석 숫자를 회별로 구분해서 작성해주세요\n(예 : 은장회 0 명, 봉사회 0명, 어머니회 0명, 청년회 0명)',
+    '이번달 구역의 "수요말씀" 평균 참석 숫자는 몇명인가요?',
+    '수요말씀의 참석 숫자를 회별 구분해 작성해주세요\n(예 : 은장회 0 명, 봉사회 0명, 어머니회 0명, 청년회 0명)',
+    '이번달 구역모임의 참석 숫자는 몇명인가요?',
+    '구역모임의 참석 숫자를 회별 구분해 작성해주세요\n(예 : 은장회 0 명, 봉사회 0명, 어머니회 0명, 청년회 0명)',
+    '이번달 전도된 숫자는 몇명입니까? (없으면 0)',
+    '이번달 심방횟수를 알려주세요 (없으면 0)',
+  ];
+  const matches = matchGoogleFormItems(titles.map((title, index) => ({ title, entry: index })), values);
+  assert.deepEqual(matches.filter((item) => !item.skipped).map((item) => item.key),
+    ['district', 'author', 'total', 'sunday', 'wednesday', 'gathering', 'evangelism', 'visits']);
+  assert.equal(matches.filter((item) => item.skipped).length, 3);
+  const url = new URL(buildPrefilledGoogleFormUrl(viewUrl, matches));
+  for (const index of [4, 6, 8]) assert.equal(url.searchParams.has(`entry.${index}`), false);
+});
+
+test('한글·공백·특수문자를 인코딩하고 제출 경로를 viewform으로 바꾼다', () => {
+  const url = buildPrefilledGoogleFormUrl(viewUrl.replace('viewform', 'formResponse') + '?entry.100=old', matchGoogleFormItems(form.items, values));
+  const parsed = new URL(url);
+  assert.equal(parsed.pathname.endsWith('/viewform'), true);
+  assert.equal(parsed.searchParams.get('usp'), 'pp_url');
+  assert.equal(parsed.searchParams.get('entry.106'), values.author);
+  assert.equal(parsed.searchParams.get('entry.100'), '4');
+  assert.ok(!url.includes('명'));
+});
+
+test('구글 설문 이외 목적지와 중복 entry, 잘못된 월을 거부한다', () => {
+  assert.throws(() => normalizeGoogleFormUrl('https://docs.google.com.evil.example/forms/d/e/id/viewform'));
+  assert.throws(() => normalizeGoogleFormUrl('javascript:alert(1)'));
+  assert.throws(() => matchGoogleFormItems([{ entry: '1' }, { entry: '1' }], values));
+  assert.throws(() => calculateMonthlyFormStats({ district, month: '2026-13' }));
+});
+
+class Element {
+  value = ''; disabled = false; textContent = ''; events = {}; attributes = {};
+  classList = { toggle() {} };
+  addEventListener(type, callback) { this.events[type] = callback; }
+  setAttribute(name, value) { this.attributes[name] = value; }
+  focus() { this.focused = true; }
+  async trigger(type) { await this.events[type]?.(); }
+}
+
+function createUi(options = {}) {
+  const ids = ['google-form-export', 'google-form-link', 'google-form-author', 'google-form-month', 'btn-google-form-export', 'google-form-status'];
+  const elements = Object.fromEntries(ids.map((id) => [id, new Element()]));
+  const calls = [];
+  const saved = new Map(options.saved || []);
+  const storage = { getItem: (key) => saved.get(key) || null, setItem: (key, value) => saved.set(key, value) };
+  const popup = { closed: false, document: { title: '', body: {} }, location: { replace(url) { calls.push(['navigate', url]); } }, close() { this.closed = true; calls.push(['close']); } };
+  const host = {
+    open() { calls.push(['open']); return options.blocked ? null : popup; },
+    fetch: async (url, init) => {
+      calls.push(['fetch', url, init]);
+      if (options.fetchError) throw new Error('network failure');
+      return { ok: options.httpOk !== false, json: async () => options.form || form };
+    },
+    confirm(message) { calls.push(['confirm', message]); return options.confirm !== false; },
+    setTimeout, clearTimeout,
+  };
+  initGoogleFormExport({ root: { getElementById: (id) => elements[id] }, storage, host,
+    proxyUrl: options.proxyUrl ?? proxyUrl,
+    loadReport: async () => { calls.push(['report']); if (options.reportError) throw new Error('report failure'); return { district, values }; },
+  });
+  return { elements, calls, saved, popup, setUp: async () => {
+    elements['google-form-link'].value = 'https://forms.gle/test-form';
+    elements['google-form-author'].value = '테스트 & 이름';
+    await elements['google-form-link'].trigger('input');
+  }, send: () => elements['btn-google-form-export'].trigger('click') };
+}
+
+test('초기 링크가 없으면 버튼을 비활성화하고 기본 월은 지난달이다', () => {
+  const ui = createUi();
+  assert.equal(ui.elements['btn-google-form-export'].disabled, true);
+  assert.equal(ui.elements['google-form-month'].value, shiftMonthKey(localMonthKey(), -1));
+  assert.match(ui.elements['google-form-status'].textContent, /링크를 입력/);
+});
+
+test('링크와 이름은 새로 초기화해도 저장된 값을 복원한다', async () => {
+  const ui = createUi(); await ui.setUp();
+  const restored = createUi({ saved: ui.saved });
+  assert.equal(restored.elements['google-form-link'].value, 'https://forms.gle/test-form');
+  assert.equal(restored.elements['google-form-author'].value, values.author);
+});
+
+test('클릭 즉시 빈 탭을 열고 조회·미리보기 확인 후 사전입력 설문으로 이동한다', async () => {
+  const ui = createUi(); await ui.setUp(); await ui.send();
+  assert.deepEqual(ui.calls.map((call) => call[0]), ['open', 'fetch', 'report', 'confirm', 'navigate']);
+  const request = new URL(ui.calls[1][1]);
+  assert.equal(request.searchParams.get('url'), 'https://forms.gle/test-form');
+  assert.ok(!request.searchParams.has('author'));
+  assert.equal(ui.calls[1][2].method, 'GET');
+  assert.match(ui.calls[3][1], /구역모임 평균\n   → 4/);
+  assert.equal(new URL(ui.calls[4][1]).searchParams.get('entry.106'), values.author);
+  assert.equal(ui.elements['btn-google-form-export'].disabled, false);
+});
+
+test('취소하면 준비 탭을 닫고 설문으로 이동하지 않는다', async () => {
+  const ui = createUi({ confirm: false }); await ui.setUp(); await ui.send();
+  assert.equal(ui.popup.closed, true);
+  assert.ok(!ui.calls.some((call) => call[0] === 'navigate'));
+});
+
+test('프록시 미설정·팝업 차단이면 네트워크 요청하지 않는다', async () => {
+  const unconfigured = createUi({ proxyUrl: '' }); await unconfigured.setUp(); await unconfigured.send();
+  assert.equal(unconfigured.calls.length, 0);
+  const blocked = createUi({ blocked: true }); await blocked.setUp(); await blocked.send();
+  assert.deepEqual(blocked.calls.map((call) => call[0]), ['open']);
+  assert.match(blocked.elements['google-form-status'].textContent, /팝업이 차단/);
+});
+
+test('설문 읽기 실패 시 정확한 오류와 재시도 가능 상태로 복원한다', async () => {
+  for (const failure of [{ fetchError: true }, { httpOk: false }, { form: { ok: false } }, { form: { ok: true, viewUrl, items: [] } }]) {
+    const ui = createUi(failure); await ui.setUp(); await ui.send();
+    assert.equal(ui.popup.closed, true);
+    assert.equal(ui.elements['google-form-status'].textContent, '설문을 읽지 못했어요. 링크를 확인해 주세요');
+    assert.equal(ui.elements['btn-google-form-export'].disabled, false);
+  }
+});
+
+test('통계 조회 오류를 빈 통계 0으로 오인해 전송하지 않는다', async () => {
+  const ui = createUi({ reportError: true }); await ui.setUp(); await ui.send();
+  assert.ok(!ui.calls.some((call) => call[0] === 'confirm' || call[0] === 'navigate'));
+  assert.match(ui.elements['google-form-status'].textContent, /통계를 불러오지/);
+});
+
+const gasCode = await readFile(new URL('../apps-script/Code.gs', import.meta.url), 'utf8');
+function gasContext(responses = []) {
+  const fetched = [];
+  const context = vm.createContext({
+    UrlFetchApp: { fetch(url) { fetched.push(url); const next = responses.shift(); if (!next) throw new Error('unexpected fetch'); return {
+      getResponseCode: () => next.code || 200,
+      getAllHeaders: () => next.headers || {},
+      getContentText: () => next.html || '',
+    }; } },
+    ContentService: { MimeType: { JSON: 'json' }, createTextOutput(value) { return { setMimeType() { return JSON.parse(value); } }; } },
+  });
+  vm.runInContext(gasCode, context);
+  return { context, fetched };
+}
+const formData = [null, [null, [[1, '구역모임', null, 0, [[12345]]], [2, '설명만', null, 6, null]]]];
+const formHtml = `<script>var FB_PUBLIC_LOAD_DATA_ = ${JSON.stringify(formData)};</script>`;
+
+test('Apps Script가 단축 링크를 따라가 문항과 entry를 읽는다', () => {
+  const { context, fetched } = gasContext([{ code: 302, headers: { Location: viewUrl } }, { html: formHtml }]);
+  const result = context.doGet({ parameter: { url: 'https://forms.gle/test-form' } });
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.items, [{ title: '구역모임', entry: '12345' }]);
+  assert.equal(result.viewUrl, viewUrl);
+  assert.equal(fetched.length, 2);
+});
+
+test('Apps Script는 외부 호스트와 외부 리디렉션을 읽지 않는다', () => {
+  const { context, fetched } = gasContext([{ code: 302, headers: { Location: 'https://evil.example/private' } }]);
+  assert.equal(context.doGet({ parameter: { url: 'https://forms.gle/test-form' } }).ok, false);
+  assert.equal(fetched.length, 1);
+  assert.equal(context.doGet({ parameter: { url: 'https://localhost/private' } }).ok, false);
+  assert.equal(fetched.length, 1);
+});
+
+test('Apps Script는 누락 URL·접근 불가·HTML 구조 변경을 오류 JSON으로 응답한다', () => {
+  assert.equal(gasContext().context.doGet().ok, false);
+  assert.equal(gasContext([{ code: 403 }]).context.doGet({ parameter: { url: viewUrl } }).ok, false);
+  assert.equal(gasContext([{ html: '<html>로그인 필요</html>' }]).context.doGet({ parameter: { url: viewUrl } }).ok, false);
+});

@@ -12,6 +12,7 @@ import {
 import {
   deleteAttendance,
   getDistrictRecords,
+  getDistrictMonthRecords,
   getGlobalNotice,
   getMonthlyActivity,
   getRoster,
@@ -27,6 +28,8 @@ import {
   setPendingWrite,
 } from './sync-queue.js';
 import { escapeAttribute, escapeHtml as escapeHtmlValue, installAccessibleModals } from './ui-utils.js';
+import { initGoogleFormExport } from './google-form-export.js';
+import { calculateMonthlyFormStats } from './google-form-utils.js';
 
 // 기존 앱 함수들의 호출부를 단계적으로 유지하면서 Firebase 초기화는
 // 이 모듈의 import 완료 뒤에만 가능하도록 한곳에서 연결한다.
@@ -3944,6 +3947,26 @@ async function init() {
   elDate.value = localDateKey();
   previousMeetingType = elType.value;
   loadData();
+  initGoogleFormExport({
+    loadReport: async (month) => {
+      const district = elDistrict.value;
+      const [submissions, monthlyActivity] = await Promise.all([
+        getDistrictMonthRecords(district, month),
+        getMonthlyActivity(district, month),
+      ]);
+      return {
+        district,
+        values: calculateMonthlyFormStats({
+          district,
+          month,
+          submissions,
+          monthlyActivity,
+          localRecords: allAttendanceRecords[district] || {},
+          pendingWrites: readPendingAttendanceWrites(),
+        }),
+      };
+    },
+  });
   await flushPendingAttendanceWrites();
   await syncRosterFromFirebase(elDistrict.value);
   await syncDistrictFromFirebase(elDistrict.value);
