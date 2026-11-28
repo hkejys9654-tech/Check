@@ -132,13 +132,14 @@ main{padding:14px 14px 76px}.filter-card,.card{background:rgba(255,255,255,.96);
   .stats-seg{width:100%}.stats-seg button{flex:1}
 }
 
+.report-actions{display:flex;justify-content:flex-end;margin-bottom:10px}.report-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch;border-radius:18px}.report-table td,.report-table th{white-space:nowrap;font-size:.8rem;padding:10px 3px}.report-table .report-chip{display:block;width:max-content;margin-top:3px}.report-table tr.report-missing td{color:#b0b8c4}.report-table tr.report-total td{background:#f2f7ff;font-weight:950;color:var(--navy)}.report-chip{display:inline-block;padding:3px 8px;border-radius:999px;font-size:.7rem;font-weight:950}.report-chip.ok{background:#dcfce7;color:#166634}.report-chip.no{background:#fee2e2;color:#991b1b}.report-sub{display:block;font-size:.66rem;color:#94a3b8;font-weight:700;margin-top:2px}.report-detail{margin-top:14px;display:grid;gap:8px}.report-detail-item{border:1px solid var(--line);border-radius:14px;padding:10px 12px;background:white;font-size:.78rem;line-height:1.6}.report-detail-item b{color:var(--navy)}
 </style>
 </head>
 <body>
 <header>
   <div class="top-bar"><div class="left-title-wrap"><button class="home-btn" type="button" id="admin-home-btn" aria-label="홈"><i data-lucide="home"></i></button><h1>봉선 출석통계 시스템</h1></div><div class="header-actions"><button class="notice-btn" type="button" id="open-notice-btn"><span>공지</span><i data-lucide="megaphone"></i></button><button class="excel-btn" type="button" id="export-excel-btn"><span>엑셀</span><i data-lucide="file-spreadsheet"></i></button></div></div>
   <div class="month-context" id="month-context"><i data-lucide="calendar-days"></i><span>월별 통계</span></div>
-  <div class="tab-shell"><div class="tabs"><button class="tab-btn active" data-tab="monthly"><i data-lucide="bar-chart-3"></i>월별 통계</button><button class="tab-btn" data-tab="personal"><i data-lucide="user-round"></i>개인별 현황</button><button class="tab-btn" data-tab="daily"><i data-lucide="clipboard-check"></i>일자별 제출현황</button><button class="tab-btn" data-tab="roster"><i data-lucide="users-round"></i>명단관리</button></div></div>
+  <div class="tab-shell"><div class="tabs"><button class="tab-btn active" data-tab="monthly"><i data-lucide="bar-chart-3"></i>월별 통계</button><button class="tab-btn" data-tab="report"><i data-lucide="send"></i>월간 보고</button><button class="tab-btn" data-tab="personal"><i data-lucide="user-round"></i>개인별 현황</button><button class="tab-btn" data-tab="daily"><i data-lucide="clipboard-check"></i>일자별 제출</button><button class="tab-btn" data-tab="roster"><i data-lucide="users-round"></i>명단관리</button></div></div>
 </header>
 <main>
   <div id="tab-monthly">
@@ -186,6 +187,18 @@ main{padding:14px 14px 76px}.filter-card,.card{background:rgba(255,255,255,.96);
     <div class="card" id="monthly-district-detail-card" style="display:none;"><div class="district-detail-head"><div class="district-detail-title" id="monthly-district-detail-title">구역별 상세</div><button class="small-light-btn" id="close-monthly-district-detail" type="button">닫기</button></div><div id="monthly-district-detail"></div></div>
     <div class="card monthly-analysis-card"><div class="card-title"><i data-lucide="users-round"></i>모임별 통계</div><div id="meeting-stats-wrap"><div class="loading">데이터 불러오는 중...</div></div></div>
     <div class="card monthly-analysis-card"><div class="card-title"><i data-lucide="bar-chart-3"></i>범주별 구역·회차당 평균 출석</div><div id="category-stats-wrap"><div class="loading">데이터 불러오는 중...</div></div><div class="note">ℹ️ 모임별 평균 = 날짜당 전체 구역 출석 합계 · 범주별 평균 = 구역 제출 1건당 출석 · 참여율 = 실제 출석 ÷ 등록 인원 · 제출률 = 제출 건수 ÷ 월 예정 회차·전체 구역</div></div>
+  </div>
+  <div id="tab-report" style="display:none;">
+    <div class="filter-card">
+      <div class="filter-row single"><select id="report-month-select" aria-label="보고 월 선택"></select></div>
+      <button class="refresh-btn" id="refresh-btn-report">🔄 데이터 새로고침</button>
+    </div>
+    <div class="card">
+      <div class="card-title"><i data-lucide="send"></i>구역별 월간 보고 <span id="report-badge" class="badge badge-no">0 / 20 제출</span></div>
+      <div class="note" style="margin:0 0 12px;">구역장이 앱에서 <b>월간 보고 제출</b>을 누르면 여기에 바로 모입니다. 평균은 회차당 출석을 올림한 값입니다.</div>
+      <div class="report-actions"><button class="roster-soft-btn green" id="report-export-btn" type="button">종합표 엑셀</button></div>
+      <div id="report-wrap"><div class="loading">데이터 불러오는 중...</div></div>
+    </div>
   </div>
   <div id="tab-personal" style="display:none;"><div class="filter-card"><div class="personal-controls"><select id="personal-district"><option value="all">전체 구역</option></select><select id="personal-cat"><option value="은장회">은장회</option><option value="봉사회">봉사회</option><option value="어머니회">어머니회</option><option value="청년회">청년회</option></select><select id="personal-type"><option value="주일말씀">주일말씀</option><option value="수요말씀">수요말씀</option><option value="구역모임">구역모임</option></select><select id="personal-month"><option value="all">전체 기간</option></select></div><button class="refresh-btn" id="refresh-btn-personal">🔄 데이터 새로고침</button></div><div class="card"><div class="card-title"><i data-lucide="user-round-check"></i>개인별 출석 현황</div><div class="note" style="margin-bottom:12px;">제출자가 보낸 전체 명단과 출석 명단 기준입니다.</div><div id="personal-summary"></div><div id="personal-detail" class="personal-detail"></div><div id="personal-wrap"><div class="loading">데이터 불러오는 중...</div></div></div></div>
   <div id="tab-daily" style="display:none;"><div class="filter-card"><div class="filter-row"><input type="date" id="date-select"><select id="type-select"><option value="주일말씀">주일말씀</option><option value="수요말씀">수요말씀</option><option value="구역모임">구역모임</option></select></div><button class="refresh-btn" id="refresh-btn-daily">🔄 데이터 새로고침</button></div><div class="card"><div class="card-title"><i data-lucide="folder-check"></i>일자별 제출현황 <span id="submit-badge" class="badge badge-no">0개 제출</span></div><div id="district-table-wrap"><div class="loading">데이터 불러오는 중...</div></div></div><div class="card"><div class="card-title"><i data-lucide="calculator"></i>선택 일자 전체 합산</div><div id="total-wrap"><div class="empty-msg">제출된 데이터가 없습니다</div></div></div></div>

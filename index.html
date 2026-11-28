@@ -700,7 +700,7 @@
             box-shadow: 0 8px 24px rgba(24,55,96,0.18);
             border: 1px solid var(--line);
             display: grid;
-            grid-template-columns: repeat(4, 1fr);
+            grid-template-columns: repeat(3, 1fr);
             overflow: hidden;
         }
 
@@ -2133,6 +2133,52 @@
             font-weight: 950;
         }
 
+        /* 기도명단·봉사참석·구글설문 자동입력은 숨김 상태입니다. 다시 쓰려면 이 규칙을 지우세요. */
+        #prayer-section, #volunteer-section, #google-form-export { display: none !important; }
+        .tool-btn[hidden] { display: none !important; }
+        .bottom-tools .btn-stats { border-right: none; }
+
+        .monthly-report-btn {
+            width: 100%;
+            min-height: 46px;
+            margin-top: 8px;
+            border-radius: 11px;
+            background: #fff7e6;
+            border: 1.5px solid #ffd98a;
+            color: #7a4b00;
+            font-size: 0.9rem;
+            font-weight: 950;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 7px;
+        }
+        .monthly-report-btn i { width: 18px; height: 18px; }
+        .monthly-report-badge {
+            font-size: 0.72rem;
+            padding: 3px 8px;
+            border-radius: 999px;
+            background: #fee2e2;
+            color: #991b1b;
+        }
+        .monthly-report-badge.done { background: #dcfce7; color: #166634; }
+        .monthly-report-form label,
+        .monthly-report-counts label { display: block; font-size: .85rem; font-weight: 850; margin: 10px 0 6px; color: var(--navy); }
+        .monthly-report-form input,
+        .monthly-report-counts input {
+            width: 100%; padding: 11px 12px; border: 1.5px solid var(--line); border-radius: 11px; font-size: 1rem; background: white;
+        }
+        .monthly-report-preview { margin-top: 14px; padding: 4px 12px; border: 1px solid var(--line); border-radius: 12px; background: #f8fbff; }
+        .monthly-report-preview:empty { display: none; }
+        .monthly-report-item { display: flex; justify-content: space-between; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--line); }
+        .monthly-report-item:last-child { border-bottom: 0; }
+        .monthly-report-item dt { font-size: .82rem; color: #607086; flex-shrink: 0; }
+        .monthly-report-item dd { font-weight: 850; font-size: .86rem; text-align: right; overflow-wrap: anywhere; }
+        .monthly-report-counts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 4px; }
+        .monthly-report-counts small { display: block; margin-top: 4px; font-size: .72rem; color: #8090a3; }
+        #monthly-report-status.is-error { color: var(--danger); }
+        #btn-monthly-report-submit { margin-top: 10px; }
+
         .monthly-form-section {
             padding: 12px;
             margin-bottom: 11px;
@@ -2292,6 +2338,11 @@
         </div>
         <div class="monthly-activity-note" id="monthly-activity-note">선택한 날짜의 월 기준으로 기록합니다.</div>
         <button class="monthly-activity-edit" id="btn-monthly-activity" type="button">입력 / 수정</button>
+        <button class="monthly-report-btn" id="btn-monthly-report" type="button">
+            <i data-lucide="send"></i>
+            <span id="monthly-report-label">월간 보고 제출</span>
+            <span class="monthly-report-badge" id="monthly-report-badge">확인 중</span>
+        </button>
     </section>
 
 
@@ -2414,7 +2465,38 @@
     <button class="tool-btn btn-setup" type="button"><i data-lucide="users-round"></i>명단설정</button>
     <button class="tool-btn btn-share" type="button"><i data-lucide="share-2"></i>공유하기</button>
     <button class="tool-btn btn-stats" type="button"><i data-lucide="bar-chart-3"></i>통계보기</button>
-    <button class="tool-btn btn-more" type="button"><i data-lucide="menu"></i>더보기</button>
+    <!-- 더보기(기도명단·봉사참석)는 숨김 상태입니다. 다시 쓰려면 아래 hidden을 지우고 .bottom-tools 칸 수를 4로 바꾸세요. -->
+    <button class="tool-btn btn-more" type="button" hidden><i data-lucide="menu"></i>더보기</button>
+</div>
+
+<div class="modal" id="monthly-report-modal">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h2 id="monthly-report-title">월간 보고</h2>
+            <button class="close-modal" type="button">&times;</button>
+        </div>
+        <div class="monthly-report-form">
+            <label for="monthly-report-month">보고할 월</label>
+            <input id="monthly-report-month" type="month">
+            <label for="monthly-report-author">작성자 이름</label>
+            <input id="monthly-report-author" type="text" placeholder="작성자 이름" autocomplete="name">
+        </div>
+        <dl class="monthly-report-preview" id="monthly-report-items"></dl>
+        <div class="monthly-report-counts">
+            <div>
+                <label for="monthly-report-evangelism">전도</label>
+                <input id="monthly-report-evangelism" type="number" min="0" max="999" inputmode="numeric">
+                <small id="monthly-report-evangelism-hint"></small>
+            </div>
+            <div>
+                <label for="monthly-report-visits">심방</label>
+                <input id="monthly-report-visits" type="number" min="0" max="999" inputmode="numeric">
+                <small id="monthly-report-visits-hint"></small>
+            </div>
+        </div>
+        <p class="help-text" id="monthly-report-status" role="status" aria-live="polite"></p>
+        <button class="btn-save" id="btn-monthly-report-submit" type="button" disabled>제출하기</button>
+    </div>
 </div>
 
 <div class="modal" id="more-modal">
@@ -2683,6 +2765,6 @@
 
 <div class="prayer-capture-root" id="prayer-capture-root"></div>
 
-<script type="module" src="./js/index-app.js?v=2026.11.01-form-link-extraction"></script>
+<script type="module" src="./js/index-app.js?v=2026.11.28-monthly-report"></script>
 </body>
 </html>

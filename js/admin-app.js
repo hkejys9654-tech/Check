@@ -30,6 +30,7 @@ import {
   scheduledMeetingCounts,
 } from './stats-utils.js';
 import { escapeHtml as escapeHtmlValue, installAccessibleModals } from './ui-utils.js';
+import { defaultReportMonth, formatByCat, reportOf } from './monthly-report.js';
 const ADMIN_PIN = '0000';
 let pinInput = '',
   pinCallback = null,
@@ -482,9 +483,11 @@ function renderMonthlyCheck() {
     const ev = x && Array.isArray(x.전도) ? x.전도.length : 0,
       vi = x && Array.isArray(x.심방) ? x.심방.length : 0;
     const wait = !!(x && x.상태 === '확인대기');
-    const status = !x ? '미입력' : wait ? '확인대기' : '확정';
-    const cls = !x ? 'none' : wait ? 'wait' : '';
-    return `<div class="monthly-check-item ${wait ? 'pending' : ''}"><div class="monthly-check-top"><div class="monthly-check-title">${d}</div><span class="monthly-check-status ${cls}">${status}</span></div><div class="monthly-check-values"><div class="monthly-check-kpi"><small>구역장</small><b>${leader === null ? '—' : leader + '명'}</b></div><div class="monthly-check-kpi"><small>관리자</small><b>${admin === null ? '—' : admin + '명'}</b></div><div class="monthly-check-kpi"><small>전도</small><b>${ev}명</b></div><div class="monthly-check-kpi"><small>심방</small><b>${vi}명</b></div></div><div class="monthly-check-note">${wait && admin !== null ? `기존 공식 ${admin}명 · 새 요청 ${leader}명` : wait ? '관리자 확인이 필요합니다.' : x ? '관리자 확정값이 통계에 적용됩니다.' : '구역장 월간 기록 미입력'}</div><button class="monthly-check-btn" data-monthly-district="${d}" data-monthly-month="${ym}">${wait ? '확인 / 확정' : '총원 수정'}</button></div>`;
+    // 월간 보고만 있고 총원·전도·심방을 입력하지 않은 문서는 미입력으로 봅니다.
+    const entered = !!(x && (leader !== null || admin !== null || ev > 0 || vi > 0 || x.상태));
+    const status = !entered ? '미입력' : wait ? '확인대기' : '확정';
+    const cls = !entered ? 'none' : wait ? 'wait' : '';
+    return `<div class="monthly-check-item ${wait ? 'pending' : ''}"><div class="monthly-check-top"><div class="monthly-check-title">${d}</div><span class="monthly-check-status ${cls}">${status}</span></div><div class="monthly-check-values"><div class="monthly-check-kpi"><small>구역장</small><b>${leader === null ? '—' : leader + '명'}</b></div><div class="monthly-check-kpi"><small>관리자</small><b>${admin === null ? '—' : admin + '명'}</b></div><div class="monthly-check-kpi"><small>전도</small><b>${ev}명</b></div><div class="monthly-check-kpi"><small>심방</small><b>${vi}명</b></div></div><div class="monthly-check-note">${wait && admin !== null ? `기존 공식 ${admin}명 · 새 요청 ${leader}명` : wait ? '관리자 확인이 필요합니다.' : entered ? '관리자 확정값이 통계에 적용됩니다.' : '구역장 월간 기록 미입력'}</div><button class="monthly-check-btn" data-monthly-district="${d}" data-monthly-month="${ym}">${wait ? '확인 / 확정' : '총원 수정'}</button></div>`;
   }).join('');
   wrap.innerHTML = `<div class="monthly-check-grid">${html}</div>`;
   wrap
@@ -1587,6 +1590,11 @@ function switchTab(tab) {
   document.getElementById('tab-personal').style.display = tab === 'personal' ? 'block' : 'none';
   document.getElementById('tab-daily').style.display = tab === 'daily' ? 'block' : 'none';
   document.getElementById('tab-roster').style.display = tab === 'roster' ? 'block' : 'none';
+  document.getElementById('tab-report').style.display = tab === 'report' ? 'block' : 'none';
+  if (tab === 'report') {
+    elMonthContext.textContent = '구역별 월간 보고';
+    loadReports();
+  }
   if (tab === 'monthly') {
     elMonthContext.textContent = getMonthLabel(elMonth.value);
     renderMonthly();
@@ -1730,7 +1738,118 @@ async function exportExcelReport() {
   anchor.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+// ── 월간 보고 종합 ──
+const elReportMonth = document.getElementById('report-month-select');
+let reportRows = [];
+let reportLoadId = 0;
+function fillReportMonths() {
+  const keep = elReportMonth.value || defaultReportMonth();
+  elReportMonth.innerHTML = recentMonthKeys(24)
+    .map((ym) => `<option value="${ym}">${ym.slice(0, 4)}년 ${Number(ym.slice(5))}월</option>`)
+    .join('');
+  if (![...elReportMonth.options].some((o) => o.value === keep)) {
+    elReportMonth.insertAdjacentHTML('afterbegin', `<option value="${keep}">${keep.slice(0, 4)}년 ${Number(keep.slice(5))}월</option>`);
+  }
+  elReportMonth.value = keep;
+}
+async function loadReports() {
+  const month = elReportMonth.value;
+  const wrap = document.getElementById('report-wrap');
+  const loadId = ++reportLoadId;
+  wrap.innerHTML = '<div class="loading">데이터 불러오는 중...</div>';
+  try {
+    const activities = await fetchAdminMonthlyActivities(month);
+    if (loadId !== reportLoadId) return;
+    const byDistrict = new Map(activities.filter((x) => x.월 === month).map((x) => [x.구역, reportOf(x)]));
+    reportRows = ALL_DISTRICTS.map((district) => ({ district, report: byDistrict.get(district) || null }));
+    renderReports();
+  } catch (e) {
+    if (loadId !== reportLoadId) return;
+    console.warn('report load failed', e);
+    reportRows = [];
+    wrap.innerHTML = '<div class="empty-msg">월간 보고를 불러오지 못했습니다.<br>새로고침을 눌러 다시 시도해주세요.</div>';
+  }
+}
+function reportTotals(rows) {
+  const keys = ['주일말씀', '수요말씀', '구역모임', '총원', '전도', '심방'];
+  return Object.fromEntries(keys.map((k) => [k, rows.reduce((n, r) => n + (Number(r.report?.[k]) || 0), 0)]));
+}
+function renderReports() {
+  const wrap = document.getElementById('report-wrap');
+  const badge = document.getElementById('report-badge');
+  const done = reportRows.filter((r) => r.report);
+  badge.textContent = `${done.length} / ${reportRows.length} 제출`;
+  badge.className = `badge ${done.length === reportRows.length ? 'badge-ok' : 'badge-no'}`;
+  const num = (v) => (v === undefined || v === null ? '—' : escapeHtml(v));
+  const body = reportRows
+    .map(({ district, report: r }) => {
+      if (!r) {
+        return `<tr class="report-missing"><td>${escapeHtml(district)}<span class="report-chip no">미제출</span></td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td></tr>`;
+      }
+      const when = r.제출일시 ? new Date(r.제출일시).toLocaleDateString('ko-KR', { month: 'numeric', day: 'numeric' }) : '';
+      return `<tr><td>${escapeHtml(district)}<span class="report-sub">${escapeHtml(r.작성자 || '')} · ${escapeHtml(when)}</span></td><td>${num(r.주일말씀)}</td><td>${num(r.수요말씀)}</td><td>${num(r.구역모임)}</td><td>${num(r.총원)}</td><td>${num(r.전도)}</td><td>${num(r.심방)}</td></tr>`;
+    })
+    .join('');
+  const t = reportTotals(done);
+  const total = `<tr class="report-total"><td>합계<span class="report-sub">${done.length}개 구역</span></td><td>${t.주일말씀}</td><td>${t.수요말씀}</td><td>${t.구역모임}</td><td>${t.총원}</td><td>${t.전도}</td><td>${t.심방}</td></tr>`;
+  const detail = done
+    .map(
+      ({ district, report: r }) =>
+        `<div class="report-detail-item"><b>${escapeHtml(district)}</b> · ${escapeHtml(r.작성자 || '')}<br>주일 ${escapeHtml(formatByCat(r.주일말씀회별))}<br>수요 ${escapeHtml(formatByCat(r.수요말씀회별))}<br>구역모임 ${escapeHtml(formatByCat(r.구역모임회별))}</div>`,
+    )
+    .join('');
+  wrap.innerHTML = `<div class="report-scroll"><table class="stats-table report-table"><thead><tr><th>구역</th><th>주일</th><th>수요</th><th>모임</th><th>총원</th><th>전도</th><th>심방</th></tr></thead><tbody>${body}${total}</tbody></table></div>${detail ? `<div class="card-title" style="margin-top:16px;"><i data-lucide="list"></i>회별 상세</div><div class="report-detail">${detail}</div>` : ''}`;
+  refreshIcons();
+}
+async function exportReportExcel() {
+  if (!reportRows.length) {
+    alert('불러온 월간 보고가 없습니다.');
+    return;
+  }
+  try {
+    await ensureExcelJs();
+  } catch (e) {
+    alert('엑셀 라이브러리를 불러오지 못했습니다. 인터넷 연결을 확인해주세요.');
+    return;
+  }
+  const month = elReportMonth.value;
+  const wb = new window.ExcelJS.Workbook(),
+    ws = wb.addWorksheet(`${Number(month.slice(5))}월 보고`);
+  ws.addRow(['구역', '제출', '작성자', '주일말씀', '수요말씀', '구역모임', '총원', '전도', '심방', '주일 회별', '수요 회별', '구역모임 회별', '제출일시']);
+  reportRows.forEach(({ district, report: r }) => {
+    if (!r) {
+      ws.addRow([district, '미제출']);
+      return;
+    }
+    ws.addRow([
+      district, '제출', r.작성자 || '', r.주일말씀, r.수요말씀, r.구역모임, r.총원, r.전도, r.심방,
+      formatByCat(r.주일말씀회별), formatByCat(r.수요말씀회별), formatByCat(r.구역모임회별),
+      r.제출일시 ? new Date(r.제출일시).toLocaleString('ko-KR') : '',
+    ]);
+  });
+  const done = reportRows.filter((r) => r.report);
+  const t = reportTotals(done);
+  const totalRow = ws.addRow(['합계', `${done.length}개 구역`, '', t.주일말씀, t.수요말씀, t.구역모임, t.총원, t.전도, t.심방]);
+  totalRow.font = { bold: true };
+  ws.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } };
+  ws.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0B4FB3' } };
+  ws.columns.forEach((c, i) => (c.width = i >= 9 && i <= 11 ? 40 : 12));
+  const buffer = await wb.xlsx.writeBuffer(),
+    blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
+    url = URL.createObjectURL(blob),
+    anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = `구역별_월간보고_${month}.xlsx`;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 function initEvents() {
+  fillReportMonths();
+  elReportMonth.onchange = loadReports;
+  document.getElementById('refresh-btn-report').onclick = loadReports;
+  document.getElementById('report-export-btn').onclick = exportReportExcel;
   document.getElementById('admin-home-btn').onclick = () => {
     switchTab('monthly');
     window.scrollTo({ top: 0, behavior: 'smooth' });

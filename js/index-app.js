@@ -30,6 +30,7 @@ import {
 import { escapeAttribute, escapeHtml as escapeHtmlValue, installAccessibleModals } from './ui-utils.js';
 import { initGoogleFormExport } from './google-form-export.js?v=2026.11.01-form-link-extraction';
 import { calculateMonthlyFormStats } from './google-form-utils.js?v=2026.11.01-form-link-extraction';
+import { initMonthlyReport, REPORT_FIELD } from './monthly-report.js?v=2026.11.28-monthly-report';
 
 // 기존 앱 함수들의 호출부를 단계적으로 유지하면서 Firebase 초기화는
 // 이 모듈의 import 완료 뒤에만 가능하도록 한곳에서 연결한다.
@@ -3780,6 +3781,7 @@ function initEventListeners() {
     loadWorkingRecord();
     renderAttendanceGrid();
     await loadMonthlyActivity();
+    monthlyReport.refresh();
     if (document.getElementById('prayer-section').classList.contains('show')) renderPrayerList();
   });
 
@@ -3850,7 +3852,7 @@ function initEventListeners() {
   document.getElementById('btn-share-image').addEventListener('click', shareAsImage);
   document.getElementById('btn-download-image').addEventListener('click', downloadImage);
 
-  document.querySelector('.btn-more').addEventListener('click', () => {
+  document.querySelector('.btn-more')?.addEventListener('click', () => {
     document.getElementById('more-modal').classList.add('show');
     refreshIcons();
   });
@@ -3942,6 +3944,24 @@ function initEventListeners() {
   });
 }
 
+async function loadMonthlyStats(district, month) {
+  const [submissions, monthlyActivity] = await Promise.all([
+    getDistrictMonthRecords(district, month),
+    getMonthlyActivity(district, month),
+  ]);
+  return calculateMonthlyFormStats({
+    district,
+    month,
+    submissions,
+    monthlyActivity,
+    localRecords: allAttendanceRecords[district] || {},
+    pendingWrites: readPendingAttendanceWrites(),
+    roster: getFullRosterForDistrict(district),
+  });
+}
+
+let monthlyReport = { refresh: async () => {} };
+
 async function init() {
   buildDistrictDropdown();
   elDate.value = localDateKey();
@@ -3950,22 +3970,7 @@ async function init() {
   initGoogleFormExport({
     loadReport: async (month) => {
       const district = elDistrict.value;
-      const [submissions, monthlyActivity] = await Promise.all([
-        getDistrictMonthRecords(district, month),
-        getMonthlyActivity(district, month),
-      ]);
-      return {
-        district,
-        values: calculateMonthlyFormStats({
-          district,
-          month,
-          submissions,
-          monthlyActivity,
-          localRecords: allAttendanceRecords[district] || {},
-          pendingWrites: readPendingAttendanceWrites(),
-          roster: getFullRosterForDistrict(district),
-        }),
-      };
+      return { district, values: await loadMonthlyStats(district, month) };
     },
   });
   await flushPendingAttendanceWrites();
@@ -3975,6 +3980,15 @@ async function init() {
   loadWorkingRecord();
   renderAttendanceGrid();
   await loadMonthlyActivity();
+  monthlyReport = initMonthlyReport({
+    getDistrict: () => elDistrict.value,
+    loadStats: loadMonthlyStats,
+    loadActivity: (district, month) => getMonthlyActivity(district, month),
+    saveReport: async (district, month, report) => {
+      await saveMonthlyActivityRemote(district, month, { [REPORT_FIELD]: report });
+      if (month === getSelectedMonthKey()) await loadMonthlyActivity();
+    },
+  });
   initEventListeners();
   installAccessibleModals();
   refreshIcons();
@@ -3982,7 +3996,8 @@ async function init() {
     localStorage.setItem(STORAGE_KEY_UPDATE_NOTICE, APP_VERSION);
   }
   showUpdateNotice();
-  checkGlobalNotice();
+  // 시작할 때 전체 공지 팝업은 띄우지 않습니다. 다시 쓰려면 아래 줄의 주석을 푸세요.
+  // checkGlobalNotice();
 }
 
 init();
