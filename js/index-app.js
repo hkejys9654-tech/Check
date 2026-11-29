@@ -31,6 +31,7 @@ import {
   setPendingWrite,
 } from './sync-queue.js';
 import { escapeAttribute, escapeHtml as escapeHtmlValue, installAccessibleModals } from './ui-utils.js?v=2026.11.30-login';
+import { evangelismKey, mergeList, visitKey } from './merge-utils.js?v=2026.11.30-sync';
 import { initGoogleFormExport } from './google-form-export.js?v=2026.11.30-aqua';
 import { calculateMonthlyFormStats } from './google-form-utils.js?v=2026.11.30-aqua';
 import { initMonthlyReport, REPORT_FIELD } from './monthly-report.js?v=2026.11.30-login';
@@ -977,9 +978,16 @@ function addMonthlyVisitRow(item = {}) {
   wrap.appendChild(row);
 }
 
-function openMonthlyActivityModal() {
+// 화면을 열 때의 목록. 저장할 때 내가 바꾼 부분만 서버 최신 목록에 합칩니다.
+let monthlyBaseline = { 전도: [], 심방: [] };
+async function openMonthlyActivityModal() {
   const monthKey = getSelectedMonthKey();
+  await loadMonthlyActivity(); // 다른 사람이 고친 최신 내용으로 엽니다.
   const x = currentMonthlyActivity || {};
+  monthlyBaseline = {
+    전도: Array.isArray(x.전도) ? x.전도.map((v) => ({ ...v })) : [],
+    심방: Array.isArray(x.심방) ? x.심방.map((v) => ({ ...v })) : [],
+  };
   document.getElementById('monthly-activity-modal-title').textContent =
     `${elDistrict.value} · ${monthKey} 전도·심방`;
 
@@ -1019,9 +1027,17 @@ function collectMonthlyVisits() {
 async function saveMonthlyActivity() {
   const monthKey = getSelectedMonthKey();
   // 총원은 명단으로 자동 계산하므로 전도·심방만 저장합니다.
+  let latest = null;
+  try {
+    latest = await window.getMonthlyActivityFromFirebase(elDistrict.value, monthKey);
+  } catch (err) {
+    console.warn('monthly latest read failed', err);
+  }
+  const serverEv = Array.isArray(latest?.전도) ? latest.전도 : monthlyBaseline.전도;
+  const serverVi = Array.isArray(latest?.심방) ? latest.심방 : monthlyBaseline.심방;
   const data = {
-    전도: collectMonthlyEvangelism(),
-    심방: collectMonthlyVisits(),
+    전도: mergeList(monthlyBaseline.전도, collectMonthlyEvangelism(), serverEv, evangelismKey),
+    심방: mergeList(monthlyBaseline.심방, collectMonthlyVisits(), serverVi, visitKey),
     구역장마지막수정일시: new Date().toISOString(),
   };
 
@@ -3906,6 +3922,23 @@ function initEventListeners() {
       e.preventDefault();
       e.returnValue = '';
     }
+  });
+
+  // 앱을 다시 화면에 띄우면 다른 사람이 고친 최신 내용을 불러옵니다.
+  let lastForegroundSync = Date.now();
+  document.addEventListener('visibilitychange', async () => {
+    if (document.visibilityState !== 'visible' || navigator.onLine === false) return;
+    if (Date.now() - lastForegroundSync < 20000) return;
+    lastForegroundSync = Date.now();
+    if (document.querySelector('.modal.show')) return; // 입력 중인 창이 있으면 건드리지 않습니다.
+    await syncRosterFromFirebase(elDistrict.value);
+    await syncDistrictFromFirebase(elDistrict.value);
+    if (!isDirty) {
+      loadWorkingRecord();
+      renderAttendanceGrid();
+    }
+    await loadMonthlyActivity();
+    monthlyReport.refresh();
   });
 
   window.addEventListener('online', async () => {
