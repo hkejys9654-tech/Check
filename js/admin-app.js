@@ -12,7 +12,7 @@ import {
   serverTimestamp,
   setDoc,
   updateDoc,
-} from './firebase-store.js';
+} from './firebase-store.js?v=2026.11.30-login';
 import { ALL_DISTRICTS, CAT_META, CAT_NAMES, MEETING_TYPES, ROSTER_SWITCH } from './config.js';
 import {
   dayOfDateKey,
@@ -23,15 +23,15 @@ import {
   localMonthKey,
   recentMonthKeys,
 } from './date-utils.js';
-import { categoryMembersFromSubmission, normalizeRosterMembers } from './data-model.js';
+import { categoryMembersFromSubmission, legacyMemberId, normalizeName, normalizeRosterMembers } from './data-model.js';
 import {
   clampPercent,
   expectedSubmissionCount as calculateExpectedSubmissionCount,
   safeRate as calculateRate,
   scheduledMeetingCounts,
 } from './stats-utils.js';
-import { escapeHtml as escapeHtmlValue, installAccessibleModals } from './ui-utils.js';
-import { defaultReportMonth, formatByCat, reportOf } from './monthly-report.js';
+import { escapeHtml as escapeHtmlValue, installAccessibleModals } from './ui-utils.js?v=2026.11.30-login';
+import { defaultReportMonth, formatByCat, reportOf } from './monthly-report.js?v=2026.11.30-login';
 import { switchDistrictRoster } from './roster-switch.js';
 const ADMIN_PIN = '0000';
 let pinInput = '',
@@ -700,6 +700,7 @@ function compactIssueList(items, formatter, max = 16) {
 // ───────── 화면 구성: 첫 화면 + 눌러 들어가는 하위 화면 ─────────
 const PAGE_TITLES = {
   home: '출석통계 관리자',
+  requests: '명단 변경 요청',
   districts: '구역별 현황',
   district: '구역 상세',
   report: '월간 보고',
@@ -775,6 +776,7 @@ function initNavigation() {
 }
 function renderCurrentPage() {
   if (currentPage === 'home') renderHome();
+  else if (currentPage === 'requests') renderRequestsPage();
   else if (currentPage === 'districts') renderDistrictsPage();
   else if (currentPage === 'district') renderDistrictPage(currentDistrict);
   else if (currentPage === 'report') renderReportPage();
@@ -813,6 +815,9 @@ function renderHome() {
   document.getElementById('menu-sub-districts').textContent =
     `${submitted}개 구역 제출${none ? ` · 미제출 ${none}` : ''}${warn ? ` · 빠진 회차 ${warn}` : ''}`;
   document.getElementById('menu-sub-report').textContent = `${reports} / ${n} 구역 제출`;
+  const reqCount = allRequests().length;
+  document.getElementById('menu-sub-requests').textContent = reqCount ? `승인 대기 ${reqCount}건` : '대기 없음';
+  document.getElementById('menu-requests').classList.toggle('has-alert', reqCount > 0);
   const acts = allMonthlyActivities.filter((x) => x.월 === month);
   const ev = acts.reduce((a, x) => a + (Array.isArray(x.전도) ? x.전도.length : 0), 0);
   const vi = acts.reduce((a, x) => a + (Array.isArray(x.심방) ? x.심방.length : 0), 0);
@@ -862,6 +867,80 @@ function districtCheck(district, month = elMonth.value) {
     problems: problems.map((p) => p.text),
   };
 }
+// ── 명단 변경 요청 승인 ──
+function allRequests() {
+  return ALL_DISTRICTS.flatMap((district) =>
+    (Array.isArray(allRosters[district]?.변경요청) ? allRosters[district].변경요청 : []).map((r) => ({ ...r, district })),
+  ).sort((a, b) => String(a.at || '').localeCompare(String(b.at || '')));
+}
+function renderRequestsPage() {
+  const list = allRequests();
+  const badge = document.getElementById('requests-badge');
+  badge.textContent = `${list.length}건`;
+  badge.className = `badge ${list.length ? 'badge-no' : 'badge-ok'}`;
+  const wrap = document.getElementById('requests-list');
+  if (!list.length) {
+    wrap.innerHTML = emptyMsg('대기 중인 요청이 없어요.');
+    return;
+  }
+  wrap.innerHTML = list
+    .map((r) => {
+      const when = r.at ? new Date(r.at).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
+      const kind = r.type === 'add' ? '<span class="chip ok">추가</span>' : '<span class="chip no">빼기</span>';
+      return `<div class="req-item"><div class="req-top">${kind}<b>${escapeHtml(r.district)} · ${escapeHtml(r.name)}</b>${r.cat ? `<span class="card-hint">${escapeHtml(r.cat)}</span>` : ''}</div>
+        <div class="req-meta">${escapeHtml(r.by || '')} ${escapeHtml(when)}</div>
+        <div class="req-actions"><button type="button" class="req-no" data-req="${escapeHtml(r.district)}|${escapeHtml(r.id)}|0">거절</button><button type="button" class="req-ok" data-req="${escapeHtml(r.district)}|${escapeHtml(r.id)}|1">승인</button></div></div>`;
+    })
+    .join('');
+  wrap.querySelectorAll('[data-req]').forEach((b) => {
+    const [district, id, ok] = b.dataset.req.split('|');
+    b.onclick = () => decideRosterRequest(district, id, ok === '1');
+  });
+}
+async function decideRosterRequest(district, reqId, approve) {
+  try {
+    const ref = doc(db, 'rosters', district);
+    const snap = await getDoc(ref);
+    const data = snap.exists() ? snap.data() : {};
+    const list = Array.isArray(data.변경요청) ? data.변경요청 : [];
+    const req = list.find((r) => r.id === reqId);
+    const rest = list.filter((r) => r.id !== reqId);
+    const payload = { 변경요청: rest };
+    if (req && approve) {
+      const members = normalizeRosterMembers(data.members || [], district).map((m) => ({ ...m }));
+      const name = normalizeName(req.name);
+      if (req.type === 'add') {
+        const old = members.find((m) => normalizeName(m.name) === name && m.cat === req.cat)
+          || members.find((m) => normalizeName(m.name) === name && m.active === false);
+        if (old) Object.assign(old, { active: true, cat: req.cat, leftAt: '', reason: '' });
+        else {
+          let id = legacyMemberId(district, req.cat, name);
+          for (let n = 2; members.some((m) => String(m.id) === id); n += 1) id = `${legacyMemberId(district, req.cat, name)}_${n}`;
+          members.push({ id, name, cat: req.cat, active: true, joinedAt: localDateKey() });
+        }
+      } else {
+        const m = (req.memberId && members.find((x) => String(x.id) === String(req.memberId)))
+          || members.find((x) => normalizeName(x.name) === name && x.active !== false);
+        if (m) Object.assign(m, { active: false, leftAt: localDateKey(), reason: '구역장 요청' });
+      }
+      payload.members = members;
+      payload.updatedAtMs = Date.now();
+      payload.updatedAt = serverTimestamp();
+    }
+    await setDoc(ref, payload, { merge: true });
+    allRosters[district] = {
+      ...(allRosters[district] || {}),
+      exists: true,
+      변경요청: rest,
+      ...(payload.members ? { members: normalizeRosterMembers(payload.members, district), updatedAtMs: payload.updatedAtMs } : {}),
+    };
+    renderHome();
+    renderRequestsPage();
+  } catch (e) {
+    alert('처리하지 못했어요: ' + e.message);
+  }
+}
+
 function renderDistrictsPage() {
   const wrap = document.getElementById('district-list');
   const month = elMonth.value;

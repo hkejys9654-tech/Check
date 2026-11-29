@@ -138,6 +138,17 @@ export async function saveRoster(district, members, extra = {}) {
   return updatedAtMs;
 }
 
+// 구역장의 명단 추가·빼기 요청. 관리자가 승인해야 명단에 반영됩니다.
+export async function addRosterRequest(district, request) {
+  const api = await ensureFirebase();
+  const ref = api.doc(db, 'rosters', district);
+  const snapshot = await withNetworkTimeout(api.getDoc(ref));
+  const list = snapshot.exists() && Array.isArray(snapshot.data().변경요청) ? snapshot.data().변경요청 : [];
+  const next = [...list, request];
+  await withNetworkTimeout(api.setDoc(ref, { 변경요청: next }, { merge: true }));
+  return next;
+}
+
 export async function getMonthlyActivity(district, monthKey) {
   const api = await ensureFirebase();
   const snapshot = await withNetworkTimeout(
@@ -239,6 +250,7 @@ export async function fetchAdminRosters() {
     members: Array.isArray(item.data().members) ? item.data().members : [],
     updatedAtMs: Number(item.data().updatedAtMs) || 0,
     명단버전: item.data().명단버전 || '',
+    변경요청: Array.isArray(item.data().변경요청) ? item.data().변경요청 : [],
   }));
 }
 

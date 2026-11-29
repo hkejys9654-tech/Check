@@ -48,6 +48,7 @@ export function installAccessibleModals(root = document) {
     const visible = [...root.querySelectorAll('.modal.show')].at(-1);
     if (!visible) return;
     if (event.key === 'Escape') {
+      if (visible.dataset.locked === 'true') return;
       event.preventDefault();
       visible.classList.remove('show');
       return;

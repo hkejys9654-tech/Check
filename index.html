@@ -2332,6 +2332,31 @@
         .gathering-toggle.on { background: #fff6e3; border-style: solid; border-color: #f2c66d; }
         .gathering-toggle.on .gathering-switch { background: #f0a92e; }
         .gathering-toggle.on .gathering-switch::after { left: 21px; }
+
+        .user-chip { margin-top: 4px; padding: 3px 10px; border-radius: 999px; background: rgba(255,255,255,0.2); border: 1px solid rgba(255,255,255,0.3); color: #fff; font-size: .74rem; font-weight: 850; }
+        .user-chip[hidden] { display: none; }
+        select:disabled { opacity: 1; color: inherit; -webkit-text-fill-color: currentColor; }
+        .district-locked { pointer-events: none; }
+        .login-modal .modal-content { max-width: 380px; }
+        .login-title { font-size: 1.35rem; font-weight: 950; color: var(--navy); }
+        .login-sub { font-size: .85rem; color: var(--muted); margin: 4px 0 6px; font-weight: 750; }
+        .login-label { display: block; font-size: .84rem; font-weight: 900; color: var(--navy); margin: 14px 0 7px; }
+        .login-input { width: 100%; height: 48px; border-radius: 13px; border: 1.5px solid var(--line); padding: 0 14px; font-size: 1.05rem; font-weight: 800; background: #fff; }
+        .login-input:focus { outline: 2px solid var(--primary); outline-offset: 1px; }
+        .role-chips { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+        .role-chip { height: 44px; border-radius: 12px; background: #fff; border: 1.5px solid var(--line); font-weight: 900; font-size: .85rem; color: var(--text); }
+        .role-chip.on { background: var(--primary); border-color: var(--primary); color: #fff; }
+        .login-error { min-height: 20px; color: var(--danger); font-size: .82rem; font-weight: 800; margin: 10px 0 4px; }
+        .request-add { margin-top: 10px; padding: 12px; border-radius: 14px; background: rgba(var(--primary-rgb),0.06); }
+        .request-add .login-label { margin-top: 0; }
+        .request-add-row { display: grid; grid-template-columns: 110px 1fr; gap: 8px; }
+        .request-add-row select, .request-add-row input { height: 44px; border-radius: 12px; border: 1.5px solid var(--line); padding: 0 10px; font-size: .95rem; font-weight: 800; background: #fff; width: 100%; }
+        .request-add .btn-save { margin-top: 10px; }
+        .request-cat-title { font-size: .78rem; font-weight: 900; color: var(--muted); margin: 10px 0 6px; }
+        .request-chip-wrap { display: flex; flex-wrap: wrap; gap: 6px; }
+        .request-chip { padding: 7px 11px; border-radius: 11px; background: #fff; border: 1.5px solid var(--line); font-weight: 850; font-size: .86rem; color: var(--text); }
+        .request-chip.pending { background: #fff6e3; border-color: #f2c66d; color: #8a5a00; }
+        .pending-box { padding: 10px 12px; border-radius: 13px; background: #fff6e3; border: 1px solid #f3d595; color: #7a5200; font-size: .83rem; font-weight: 800; line-height: 1.6; margin-bottom: 8px; }
     </style>
 </head>
 
@@ -2342,6 +2367,7 @@
             <button class="brand-icon" id="btn-home" type="button" aria-label="출석체크 홈으로 가기"><i data-lucide="house"></i></button>
             <div>
                 <h1>구역 출석관리 시스템</h1>
+                <button class="user-chip" id="user-chip" type="button" hidden></button>
             </div>
         </div>
     </div>
@@ -2517,6 +2543,47 @@
     <button class="tool-btn btn-stats" type="button"><i data-lucide="bar-chart-3"></i>통계보기</button>
     <!-- 더보기(기도명단·봉사참석)는 숨김 상태입니다. 다시 쓰려면 아래 hidden을 지우고 .bottom-tools 칸 수를 4로 바꾸세요. -->
     <button class="tool-btn btn-more" type="button" hidden><i data-lucide="menu"></i>더보기</button>
+</div>
+
+<div class="modal login-modal" id="login-modal">
+    <div class="modal-content">
+        <h2 class="login-title">반가워요!</h2>
+        <p class="login-sub">처음 한 번만 입력하면 돼요.</p>
+        <label class="login-label" for="login-district">구역 번호</label>
+        <input id="login-district" class="login-input" type="text" inputmode="numeric" maxlength="3" placeholder="예: 11" autocomplete="off">
+        <div class="login-label">직분</div>
+        <div class="role-chips" id="login-roles">
+            <button type="button" class="role-chip" data-role="구역장">구역장</button>
+            <button type="button" class="role-chip" data-role="부구역장">부구역장</button>
+            <button type="button" class="role-chip" data-role="조장">조장</button>
+            <button type="button" class="role-chip" data-role="총무">총무</button>
+        </div>
+        <label class="login-label" for="login-name">이름</label>
+        <input id="login-name" class="login-input" type="text" placeholder="한글로 입력" autocomplete="name">
+        <p class="login-error" id="login-error" role="alert"></p>
+        <button class="btn-save" id="btn-login" type="button">시작하기</button>
+    </div>
+</div>
+
+<div class="modal" id="request-modal">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h2 id="request-title">명단 변경 요청</h2>
+            <button class="close-modal" type="button">&times;</button>
+        </div>
+        <p class="help-text">추가하거나 빼면 관리자가 확인한 뒤 반영돼요.</p>
+        <div id="request-pending"></div>
+        <div class="request-add">
+            <div class="login-label">새 구역원 추가</div>
+            <div class="request-add-row">
+                <select id="request-cat"><option>은장회</option><option>봉사회</option><option>어머니회</option><option>청년회</option></select>
+                <input id="request-name" type="text" placeholder="이름 (한글)" autocomplete="off">
+            </div>
+            <button class="btn-save" id="btn-request-add" type="button">추가 요청하기</button>
+        </div>
+        <div class="login-label" style="margin-top:16px;">현재 구역원 · 누르면 빼기 요청</div>
+        <div id="request-members"></div>
+    </div>
 </div>
 
 <div class="modal" id="monthly-report-modal">
@@ -2808,6 +2875,6 @@
 
 <div class="prayer-capture-root" id="prayer-capture-root"></div>
 
-<script type="module" src="./js/index-app.js?v=2026.11.30-roster2027"></script>
+<script type="module" src="./js/index-app.js?v=2026.11.30-login"></script>
 </body>
 </html>

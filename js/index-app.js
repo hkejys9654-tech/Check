@@ -10,6 +10,7 @@ import {
   togglePersonInRecord,
 } from './data-model.js';
 import {
+  addRosterRequest,
   deleteAttendance,
   fetchStatsSettings,
   getDistrictRecords,
@@ -21,7 +22,7 @@ import {
   saveRoster,
   setGathering,
   submitAttendance,
-} from './firebase-store.js';
+} from './firebase-store.js?v=2026.11.30-login';
 import {
   applyPendingWrites,
   clearPendingWrite,
@@ -29,11 +30,20 @@ import {
   readPendingWrites,
   setPendingWrite,
 } from './sync-queue.js';
-import { escapeAttribute, escapeHtml as escapeHtmlValue, installAccessibleModals } from './ui-utils.js';
+import { escapeAttribute, escapeHtml as escapeHtmlValue, installAccessibleModals } from './ui-utils.js?v=2026.11.30-login';
 import { initGoogleFormExport } from './google-form-export.js?v=2026.11.30-aqua';
 import { calculateMonthlyFormStats } from './google-form-utils.js?v=2026.11.30-aqua';
-import { initMonthlyReport, REPORT_FIELD } from './monthly-report.js?v=2026.11.28-monthly-report';
+import { initMonthlyReport, REPORT_FIELD } from './monthly-report.js?v=2026.11.30-login';
 import { switchDistrictRoster } from './roster-switch.js?v=2026.11.30-open';
+import {
+  ADMIN_DISTRICT,
+  isAdminProfile,
+  isHangulName,
+  readProfile,
+  saveProfile,
+  stripNonHangul,
+  validateProfile,
+} from './user-profile.js?v=2026.11.30-login';
 
 // 기존 앱 함수들의 호출부를 단계적으로 유지하면서 Firebase 초기화는
 // 이 모듈의 import 완료 뒤에만 가능하도록 한곳에서 연결한다.
@@ -748,19 +758,12 @@ function renderAttendanceGrid() {
 
   elAttendance.innerHTML = '';
 
-  const inactiveTotal = fullRoster.filter((m) => m && m.active === false).length;
-  if (inactiveTotal > 0) {
-    const note = document.createElement('div');
-    note.className = 'member-inactive-note';
-    note.innerHTML = `회색 이름은 <b>비활성 인원 ${inactiveTotal}명</b>입니다. 현재 총원·출석 대상에서는 제외되며 과거 기록은 유지됩니다.`;
-    elAttendance.appendChild(note);
-  }
+  // 비활성 인원은 화면에 보이지 않습니다. (기록은 그대로 보존)
 
   CAT_ORDER.forEach((k) => {
     const cat = CATEGORIES[k];
     const activePeople = getCategoryPeople(district, cat);
-    const categoryRoster = fullRoster.filter((m) => m && (m.cat || '은장회') === cat.name);
-    const inactivePeople = categoryRoster.filter((m) => m.active === false);
+    const categoryRoster = fullRoster.filter((m) => m && m.active !== false && (m.cat || '은장회') === cat.name);
 
     // 서버 roster가 없을 때 기존 명단만 표시
     let displayPeople = categoryRoster.length
@@ -787,7 +790,7 @@ function renderAttendanceGrid() {
     header.innerHTML = `
                 <div class="mini-icon ${cat.cardClass}"><div class="cat-icon" style="width:34px;height:34px;margin:0;"><i data-lucide="${cat.icon}"></i></div></div>
                 <div class="cat-title-text" style="color:${getCatColor(cat.key)}">${cat.name}</div>
-                <div class="cat-sub">활동 ${activePeople.length}명 · 출석 ${attendedCount}명${inactivePeople.length ? ` · 비활성 ${inactivePeople.length}명` : ''}</div>
+                <div class="cat-sub">전체 ${activePeople.length}명 · 출석 ${attendedCount}명</div>
                 <div class="fold-mark"><i data-lucide="chevron-up"></i></div>
             `;
     section.appendChild(header);
@@ -846,7 +849,8 @@ function renderAttendanceGrid() {
       manageBtn.title = isInactive ? '다시 활성화' : '비활성화';
       manageBtn.addEventListener('click', (e) => {
         e.stopPropagation();
-        quickSetRosterActive({ id: person.id, name, cat: cat.name }, isInactive);
+        if (isAdminUser()) quickSetRosterActive({ id: person.id, name, cat: cat.name }, isInactive);
+        else requestRosterChange('remove', { id: person.id, name, cat: cat.name });
       });
 
       cell.appendChild(manageBtn);
@@ -1303,6 +1307,14 @@ function createNameRow(catKey, name, memberId = '') {
   input.placeholder = '이름 입력';
   input.value = name || '';
   input.dataset.memberId = memberId;
+  if (!name) {
+    // 새로 적는 이름은 한글만 받습니다.
+    input.placeholder = '이름 입력 (한글)';
+    input.addEventListener('input', () => {
+      const clean = stripNonHangul(input.value);
+      if (clean !== input.value) input.value = clean;
+    });
+  }
 
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
@@ -3749,7 +3761,18 @@ function initEventListeners() {
   document.getElementById('btn-home').addEventListener('click', showHomePage);
   document.getElementById('btn-gathering').addEventListener('click', toggleGathering);
 
-  document.querySelectorAll('.btn-setup').forEach((btn) => btn.addEventListener('click', openSetup));
+  document.querySelectorAll('.btn-setup').forEach((btn) =>
+    btn.addEventListener('click', () => (isAdminUser() ? openSetup() : openRequestModal())),
+  );
+  document.getElementById('btn-request-add').addEventListener('click', submitAddRequest);
+  const reqName = document.getElementById('request-name');
+  reqName.addEventListener('input', () => {
+    const clean = stripNonHangul(reqName.value);
+    if (clean !== reqName.value) reqName.value = clean;
+  });
+  document.getElementById('user-chip').addEventListener('click', () => {
+    if (confirm('구역·직분·이름을 다시 입력할까요?')) showLoginModal(currentUser).then(() => location.reload());
+  });
   document.getElementById('btn-template-download').addEventListener('click', downloadMemberTemplate);
   document
     .getElementById('btn-member-upload')
@@ -3875,7 +3898,7 @@ function initEventListeners() {
   });
 
   window.addEventListener('click', (e) => {
-    if (e.target.classList.contains('modal')) e.target.classList.remove('show');
+    if (e.target.classList.contains('modal') && e.target.dataset.locked !== 'true') e.target.classList.remove('show');
   });
 
   window.addEventListener('beforeunload', (e) => {
@@ -3984,8 +4007,147 @@ async function loadMonthlyStats(district, month) {
 
 let monthlyReport = { refresh: async () => {} };
 
+// ── 접속자(구역·직분·이름) ──
+let currentUser = null;
+function isAdminUser() {
+  return isAdminProfile(currentUser);
+}
+function showLoginModal(prefill = null) {
+  const modal = document.getElementById('login-modal');
+  const districtInput = document.getElementById('login-district');
+  const nameInput = document.getElementById('login-name');
+  const error = document.getElementById('login-error');
+  let role = prefill?.role || '';
+  districtInput.value = prefill ? (prefill.district === ADMIN_DISTRICT ? '00' : String(parseInt(prefill.district, 10))) : '';
+  nameInput.value = prefill?.name || '';
+  const paintRoles = () =>
+    document.querySelectorAll('#login-roles .role-chip').forEach((b) => b.classList.toggle('on', b.dataset.role === role));
+  paintRoles();
+  error.textContent = '';
+  modal.dataset.locked = 'true';
+  modal.classList.add('show');
+  return new Promise((resolve) => {
+    document.querySelectorAll('#login-roles .role-chip').forEach((b) => (b.onclick = () => { role = b.dataset.role; paintRoles(); }));
+    districtInput.oninput = () => { districtInput.value = districtInput.value.replace(/[^0-9]/g, ''); };
+    nameInput.oninput = () => {
+      const clean = stripNonHangul(nameInput.value);
+      if (clean !== nameInput.value) nameInput.value = clean;
+    };
+    document.getElementById('btn-login').onclick = () => {
+      const { profile, error: message } = validateProfile({ district: districtInput.value, role, name: nameInput.value });
+      if (!profile) {
+        error.textContent = message;
+        return;
+      }
+      saveProfile(profile);
+      modal.classList.remove('show');
+      resolve(profile);
+    };
+  });
+}
+function applyUserProfile() {
+  const chip = document.getElementById('user-chip');
+  if (!currentUser) return;
+  chip.hidden = false;
+  if (isAdminUser()) {
+    chip.textContent = `전체 관리 · ${currentUser.name}`;
+    return;
+  }
+  chip.textContent = `${currentUser.district} · ${currentUser.role} ${currentUser.name}`;
+  // 자기 구역만 고를 수 있게 목록을 한 개로 줄입니다.
+  elDistrict.innerHTML = `<option value="${currentUser.district}">${currentUser.district}</option>`;
+  elDistrict.value = currentUser.district;
+  localStorage.setItem(STORAGE_KEY_LASTDISTRICT, currentUser.district);
+}
+
+// ── 명단 변경 요청 (구역장 → 관리자 승인) ──
+async function requestRosterChange(type, person) {
+  const district = elDistrict.value;
+  const name = normalizeNameValue(person.name);
+  const text = type === 'add' ? `${name} 님(${person.cat}) 추가` : `${name} 님 빼기`;
+  if (!confirm(`${text}를 요청할까요?\n관리자가 확인하면 명단에 반영돼요.`)) return false;
+  if (navigator.onLine === false) {
+    alert('인터넷 연결 후 다시 해주세요.');
+    return false;
+  }
+  try {
+    await addRosterRequest(district, {
+      id: `req_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      type,
+      name,
+      cat: person.cat,
+      memberId: person.id || '',
+      by: `${currentUser?.role || ''} ${currentUser?.name || ''}`.trim(),
+      at: new Date().toISOString(),
+    });
+    alert('요청했어요. 관리자가 확인하면 반영돼요.');
+    if (document.getElementById('request-modal').classList.contains('show')) openRequestModal();
+    return true;
+  } catch (err) {
+    alert('요청하지 못했어요: ' + err.message);
+    return false;
+  }
+}
+async function submitAddRequest() {
+  const input = document.getElementById('request-name');
+  const name = normalizeNameValue(input.value);
+  if (!isHangulName(name)) {
+    alert('이름은 한글로만 적어주세요.');
+    input.focus();
+    return;
+  }
+  const exists = getFullRosterForDistrict(elDistrict.value).some((m) => m.active !== false && normalizeNameValue(m.name) === name);
+  if (exists && !confirm(`${name} 님은 이미 명단에 있어요. 그래도 요청할까요?`)) return;
+  const ok = await requestRosterChange('add', { name, cat: document.getElementById('request-cat').value });
+  if (ok) input.value = '';
+}
+async function openRequestModal() {
+  const district = elDistrict.value;
+  document.getElementById('request-title').textContent = `${district} 명단`;
+  let pending = [];
+  try {
+    const remote = await getRoster(district);
+    pending = Array.isArray(remote?.변경요청) ? remote.변경요청 : [];
+  } catch (err) {
+    console.warn('request load failed', err);
+  }
+  const pendingRemove = new Set(pending.filter((r) => r.type === 'remove').map((r) => normalizeNameValue(r.name)));
+  document.getElementById('request-pending').innerHTML = pending.length
+    ? `<div class="pending-box"><b>승인 대기 ${pending.length}건</b><br>${pending
+        .map((r) => `${r.type === 'add' ? '추가' : '빼기'} · ${escapeHtml(r.name)}${r.type === 'add' ? ` (${escapeHtml(r.cat)})` : ''}`)
+        .join('<br>')}</div>`
+    : '';
+  const wrap = document.getElementById('request-members');
+  wrap.innerHTML = '';
+  CAT_ORDER.forEach((k) => {
+    const cat = CATEGORIES[k];
+    const people = getCategoryPeople(district, cat);
+    if (!people.length) return;
+    const title = document.createElement('div');
+    title.className = 'request-cat-title';
+    title.textContent = `${cat.name} ${people.length}명`;
+    const chips = document.createElement('div');
+    chips.className = 'request-chip-wrap';
+    people.forEach((p) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      const waiting = pendingRemove.has(normalizeNameValue(p.name));
+      b.className = `request-chip${waiting ? ' pending' : ''}`;
+      b.textContent = waiting ? `${p.name} · 빼기 대기` : p.name;
+      b.disabled = waiting;
+      b.onclick = () => requestRosterChange('remove', { id: p.id, name: p.name, cat: cat.name });
+      chips.appendChild(b);
+    });
+    wrap.append(title, chips);
+  });
+  document.getElementById('request-modal').classList.add('show');
+}
+
 async function init() {
   buildDistrictDropdown();
+  currentUser = readProfile();
+  if (!currentUser) currentUser = await showLoginModal();
+  applyUserProfile();
   elDate.value = localDateKey();
   previousMeetingType = elType.value;
   loadData();
@@ -4003,6 +4165,7 @@ async function init() {
   renderAttendanceGrid();
   await loadMonthlyActivity();
   monthlyReport = initMonthlyReport({
+    defaultAuthor: currentUser?.name || '',
     getDistrict: () => elDistrict.value,
     loadStats: loadMonthlyStats,
     loadActivity: (district, month) => getMonthlyActivity(district, month),

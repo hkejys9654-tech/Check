@@ -71,7 +71,7 @@ function readAuthor(storage) {
   }
 }
 
-export function initMonthlyReport({ root = document, storage = localStorage, getDistrict, loadStats, loadActivity, saveReport }) {
+export function initMonthlyReport({ root = document, storage = localStorage, getDistrict, loadStats, loadActivity, saveReport, defaultAuthor = '' }) {
   const openBtn = root.getElementById('btn-monthly-report');
   const modal = root.getElementById('monthly-report-modal');
   if (!openBtn || !modal) return { refresh: async () => {} };
@@ -92,7 +92,7 @@ export function initMonthlyReport({ root = document, storage = localStorage, get
   let busy = false;
   let revision = 0;
 
-  authorInput.value = readAuthor(storage);
+  authorInput.value = defaultAuthor || readAuthor(storage);
   authorInput.addEventListener('input', () => {
     try { storage.setItem(AUTHOR_KEY, authorInput.value.trim()); } catch { /* 저장 실패해도 입력값으로 제출합니다. */ }
   });
