@@ -133,13 +133,14 @@ main{padding:14px 14px 76px}.filter-card,.card{background:rgba(255,255,255,.96);
 }
 
 .report-actions{display:flex;justify-content:flex-end;margin-bottom:10px}.report-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch;border-radius:18px}.report-table td,.report-table th{white-space:nowrap;font-size:.8rem;padding:10px 3px}.report-table .report-chip{display:block;width:max-content;margin-top:3px}.report-table tr.report-missing td{color:#b0b8c4}.report-table tr.report-total td{background:#f2f7ff;font-weight:950;color:var(--navy)}.report-chip{display:inline-block;padding:3px 8px;border-radius:999px;font-size:.7rem;font-weight:950}.report-chip.ok{background:#dcfce7;color:#166634}.report-chip.no{background:#fee2e2;color:#991b1b}.report-sub{display:block;font-size:.66rem;color:#94a3b8;font-weight:700;margin-top:2px}.report-detail{margin-top:14px;display:grid;gap:8px}.report-detail-item{border:1px solid var(--line);border-radius:14px;padding:10px 12px;background:white;font-size:.78rem;line-height:1.6}.report-detail-item b{color:var(--navy)}
+/* 개인별 현황·명단관리 탭은 숨김 상태입니다. 다시 쓰려면 admin.html 탭 버튼의 hidden을 지우세요. */.tab-btn[hidden]{display:none!important}
 </style>
 </head>
 <body>
 <header>
   <div class="top-bar"><div class="left-title-wrap"><button class="home-btn" type="button" id="admin-home-btn" aria-label="홈"><i data-lucide="home"></i></button><h1>봉선 출석통계 시스템</h1></div><div class="header-actions"><button class="notice-btn" type="button" id="open-notice-btn"><span>공지</span><i data-lucide="megaphone"></i></button><button class="excel-btn" type="button" id="export-excel-btn"><span>엑셀</span><i data-lucide="file-spreadsheet"></i></button></div></div>
   <div class="month-context" id="month-context"><i data-lucide="calendar-days"></i><span>월별 통계</span></div>
-  <div class="tab-shell"><div class="tabs"><button class="tab-btn active" data-tab="monthly"><i data-lucide="bar-chart-3"></i>월별 통계</button><button class="tab-btn" data-tab="report"><i data-lucide="send"></i>월간 보고</button><button class="tab-btn" data-tab="personal"><i data-lucide="user-round"></i>개인별 현황</button><button class="tab-btn" data-tab="daily"><i data-lucide="clipboard-check"></i>일자별 제출</button><button class="tab-btn" data-tab="roster"><i data-lucide="users-round"></i>명단관리</button></div></div>
+  <div class="tab-shell"><div class="tabs"><button class="tab-btn active" data-tab="monthly"><i data-lucide="bar-chart-3"></i>월별 통계</button><button class="tab-btn" data-tab="report"><i data-lucide="send"></i>월간 보고</button><button class="tab-btn" data-tab="personal" hidden><i data-lucide="user-round"></i>개인별 현황</button><button class="tab-btn" data-tab="daily"><i data-lucide="clipboard-check"></i>일자별 제출</button><button class="tab-btn" data-tab="roster" hidden><i data-lucide="users-round"></i>명단관리</button></div></div>
 </header>
 <main>
   <div id="tab-monthly">
