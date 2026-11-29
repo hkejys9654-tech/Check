@@ -66,7 +66,7 @@ export const CAT_META = Object.freeze({
 // true로 바꿔 올리면 앱을 연 구역(관리자 화면은 전 구역)부터 data/의 새 명단으로 교체합니다.
 export const ROSTER_SWITCH = Object.freeze({
   version: '2027',
-  active: false,
+  active: true,
   file: './data/roster-2027.json',
   reason: '2027 명단 개편',
 });

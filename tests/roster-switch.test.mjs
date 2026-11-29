@@ -18,9 +18,9 @@ const next = [
 ];
 
 test('스위치가 꺼져 있으면 아무것도 바꾸지 않는다', async () => {
-  assert.equal(ROSTER_SWITCH.active, false);
-  assert.equal(rosterNeedsSwitch({ members: old }), false);
-  const r = await switchDistrictRoster({ district: '11구역', remote: { members: old }, save: () => assert.fail('저장하면 안 됨') });
+  const off = { ...ROSTER_SWITCH, active: false };
+  assert.equal(rosterNeedsSwitch({ members: old }, off), false);
+  const r = await switchDistrictRoster({ district: '11구역', remote: { members: old }, config: off, save: () => assert.fail('저장하면 안 됨') });
   assert.equal(r, null);
 });
 

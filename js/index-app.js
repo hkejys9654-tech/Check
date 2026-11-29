@@ -33,7 +33,7 @@ import { escapeAttribute, escapeHtml as escapeHtmlValue, installAccessibleModals
 import { initGoogleFormExport } from './google-form-export.js?v=2026.11.30-aqua';
 import { calculateMonthlyFormStats } from './google-form-utils.js?v=2026.11.30-aqua';
 import { initMonthlyReport, REPORT_FIELD } from './monthly-report.js?v=2026.11.28-monthly-report';
-import { switchDistrictRoster } from './roster-switch.js?v=2026.11.29-roster-2027';
+import { switchDistrictRoster } from './roster-switch.js?v=2026.11.30-open';
 
 // 기존 앱 함수들의 호출부를 단계적으로 유지하면서 Firebase 초기화는
 // 이 모듈의 import 완료 뒤에만 가능하도록 한곳에서 연결한다.
