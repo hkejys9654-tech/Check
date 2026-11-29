@@ -353,8 +353,8 @@ function updateMonthOptions(preferred = '') {
   ]
     .sort()
     .reverse();
-  const fill = (sel, keep) => {
-    sel.innerHTML = '<option value="all">전체 기간</option>';
+  const fill = (sel, keep, withAll = true) => {
+    sel.innerHTML = withAll ? '<option value="all">전체 기간</option>' : '';
     months.forEach((ym) => {
       const [y, m] = ym.split('-');
       sel.innerHTML += `<option value="${ym}">${y}년 ${parseInt(m, 10)}월</option>`;
@@ -365,7 +365,7 @@ function updateMonthOptions(preferred = '') {
   };
   const keepFor = (select) =>
     select.dataset.optionsReady ? select.value : preferred || select.value || localMonthKey();
-  fill(elMonth, keepFor(elMonth));
+  fill(elMonth, elMonth.dataset.optionsReady && elMonth.value !== 'all' ? elMonth.value : preferred && preferred !== 'all' ? preferred : localMonthKey(), false);
   fill(elPersonalMonth, keepFor(elPersonalMonth));
   if (elSessionRateMonth) fill(elSessionRateMonth, keepFor(elSessionRateMonth));
   elMonthContext.textContent = getMonthLabel(elMonth.value);
@@ -606,6 +606,9 @@ function statsScheduledCounts(monthKey) {
   return scheduledMeetingCounts(monthKey, statsExcluded);
 }
 function getMonthlyOfficialTotal(district, monthKey, monthRows) {
+  // 총원은 명단의 활동 인원을 우선 사용합니다. 명단이 없을 때만 예전 입력값을 씁니다.
+  const rosterActive = activeRosterMembers(district).length;
+  if (rosterActive > 0) return rosterActive;
   const act = getMonthlyActivity(district, monthKey);
   if (act) {
     const adminVal = Number(act.관리자확정총원);
@@ -641,8 +644,8 @@ function buildStatsAudit(monthKey) {
       const good = [];
       of.forEach((s) => {
         const date = s.날짜 || '';
-        if (statsExcluded.has(date)) {
-          issues.excluded.push({ district, type, date, reason: statsExcluded.get(date) });
+        if (statsExcluded.has(date) || s.집회 === true) {
+          issues.excluded.push({ district, type, date, reason: statsExcluded.get(date) || '집회' });
           return;
         }
         const wanted = type === '주일말씀' ? 0 : type === '수요말씀' ? 3 : null;
@@ -694,292 +697,315 @@ function compactIssueList(items, formatter, max = 16) {
   if (items.length > max) shown.push(`외 ${items.length - max}건`);
   return shown.join(' · ');
 }
-function renderStatsAudit() {
-  const wrap = document.getElementById('stats-audit-wrap');
-  const badge = document.getElementById('stats-audit-badge');
-  const help = document.getElementById('stats-mode-help');
-  const toggle = document.getElementById('stats-exclude-toggle');
-  const panel = document.getElementById('stats-exclude-panel');
-  if (!wrap || !badge || !help || !toggle || !panel) return;
+// ───────── 화면 구성: 첫 화면 + 눌러 들어가는 하위 화면 ─────────
+const PAGE_TITLES = {
+  home: '출석통계 관리자',
+  districts: '구역별 현황',
+  district: '구역 상세',
+  report: '월간 보고',
+  meeting: '모임별 통계',
+  activity: '전도 · 심방',
+  exclude: '집회 · 제외일',
+  daily: '일자별 제출',
+};
+const PAGE_DEPTH = { home: 0, district: 2 };
+const MONTH_PAGES = new Set(['home', 'districts', 'district', 'report', 'meeting', 'activity', 'exclude']);
+let currentPage = 'home';
+let currentDistrict = '';
+const SHORT_TYPE = { 주일말씀: '주일', 수요말씀: '수요', 구역모임: '구역모임' };
+const SHORT_CAT = { 은장회: '은장', 봉사회: '봉사', 어머니회: '어머니', 청년회: '청년' };
 
-  document
-    .querySelectorAll('[data-stats-denom]')
-    .forEach((btn) => btn.classList.toggle('active', btn.dataset.statsDenom === statsDenomMode));
-  help.textContent =
-    statsDenomMode === 'submitted'
-      ? '실제로 제출된 회차만 평균냅니다. 빠진 회차는 0명으로 계산하지 않습니다.'
-      : '예정된 회차 중 빠진 회차를 0명으로 반영합니다. 누락이 많으면 참석률이 낮아집니다.';
+function fmt(v) {
+  const n = Number(v) || 0;
+  return Number.isInteger(n) ? String(n) : n.toFixed(1);
+}
+// 관리자 제외일(A)이거나 구역장이 집회로 표시(B)한 회차는 평균·참석률에서 뺍니다.
+function isStatExcluded(s) {
+  return statsExcluded.has(s?.날짜) || s?.집회 === true;
+}
+function monthRowsAll() {
+  const v = elMonth.value;
+  return allSubmissions.filter((s) => s.날짜 && s.날짜.startsWith(v));
+}
+function monthStatRows() {
+  return monthRowsAll().filter((s) => !isStatExcluded(s));
+}
+function monthGatherings() {
+  return monthRowsAll()
+    .filter((s) => s.집회 === true)
+    .sort((a, b) => (a.날짜 || '').localeCompare(b.날짜 || '') || (a.구역 || '').localeCompare(b.구역 || ''));
+}
+function monthLabelShort(v) {
+  return v ? `${v.slice(0, 4)}년 ${Number(v.slice(5))}월` : '';
+}
+function emptyMsg(text) {
+  return `<div class="empty-msg">${escapeHtml(text)}</div>`;
+}
 
-  const monthKey = elMonth.value;
-  if (monthKey === 'all') {
-    badge.textContent = '월 선택 필요';
-    badge.className = 'stats-audit-badge';
-    wrap.innerHTML = '<div class="empty-msg">통계 검증은 특정 월을 선택하면 확인할 수 있습니다.</div>';
-    toggle.disabled = true;
-    statsExcludeOpen = false;
-    panel.classList.remove('show');
-    return;
-  }
-
-  toggle.disabled = false;
-  const A = buildStatsAudit(monthKey);
-  if (!A) {
-    wrap.innerHTML = '<div class="empty-msg">월 정보를 확인할 수 없습니다</div>';
-    return;
-  }
-
-  const issueCount = A.issues.missing.length + A.issues.weekday.length + A.issues.thin.length;
-  badge.textContent = `확인 필요 ${issueCount}건`;
-  badge.className = `stats-audit-badge ${issueCount ? 'warn' : ''}`;
-
-  wrap.innerHTML = `<div class="stats-audit-kpis">
-    ${MEETING_TYPES.map((type) => {
-      const x = A.totals[type];
-      const short = type === '주일말씀' ? '주일' : type === '수요말씀' ? '수요' : '구역모임';
-      return `<div class="stats-audit-kpi"><div class="lab">${short} 참석률</div><div class="val">${statsPct(x.pct)}</div><div class="sub">예정 ${x.expected}회 · 집계 ${x.districts}개 구역</div></div>`;
-    }).join('')}
-  </div>
-  <div class="stats-issues">
-    ${A.issues.missing.length ? `<div class="stats-issue alert"><div class="k">미제출 구역 ${A.issues.missing.length}개</div><div class="v">${escapeHtml(A.issues.missing.join(', '))}</div></div>` : ''}
-    ${A.issues.thin.length ? `<div class="stats-issue warn"><div class="k">회차 부족 ${A.issues.thin.length}건</div><div class="v">${compactIssueList(A.issues.thin, (x) => `${escapeHtml(x.district)} ${x.type === '주일말씀' ? '주일' : x.type === '수요말씀' ? '수요' : '구역'} ${x.n}/${x.expected}회`)}</div></div>` : ''}
-    ${A.issues.weekday.length ? `<div class="stats-issue alert"><div class="k">요일 오류 ${A.issues.weekday.length}건</div><div class="v">${compactIssueList(A.issues.weekday, (x) => `${escapeHtml(x.district)} ${escapeHtml(x.date)} ${escapeHtml(x.type)}(${statsDayLabel(x.day)}요일)`)}</div></div>` : ''}
-    ${A.issues.excluded.length ? `<div class="stats-issue"><div class="k">제외일 기록 ${A.issues.excluded.length}건</div><div class="v">${compactIssueList(A.issues.excluded, (x) => `${escapeHtml(x.date)} ${escapeHtml(x.reason)}`)}</div></div>` : ''}
-    ${!issueCount ? '<div class="stats-ok">현재 선택한 달은 확인이 필요한 통계 오류가 없습니다.</div>' : ''}
-  </div>`;
-
-  renderStatsExcludePanel();
+function showPage(page, { district = '', push = true } = {}) {
+  if (!PAGE_TITLES[page]) page = 'home';
+  currentPage = page;
+  if (district) currentDistrict = district;
+  currentTab = page === 'daily' ? 'daily' : 'monthly';
+  document.querySelectorAll('.page').forEach((el) => el.classList.toggle('active', el.id === `page-${page}`));
+  document.body.dataset.depth = String(PAGE_DEPTH[page] ?? 1);
+  document.body.dataset.page = page;
+  document.getElementById('page-title').textContent =
+    page === 'district' && currentDistrict ? currentDistrict : PAGE_TITLES[page];
+  document.getElementById('back-btn').hidden = page === 'home';
+  document.getElementById('month-pick').hidden = !MONTH_PAGES.has(page);
+  if (push) history.pushState({ page, district: currentDistrict }, '', page === 'home' ? '#' : `#${page}`);
+  renderCurrentPage();
+  window.scrollTo({ top: 0 });
   refreshIcons();
 }
-function renderStatsExcludePanel() {
-  const panel = document.getElementById('stats-exclude-panel');
-  const chips = document.getElementById('stats-date-chips');
-  const status = document.getElementById('stats-exclude-status');
-  if (!panel || !chips || !status) return;
-  const monthKey = elMonth.value;
-  if (monthKey === 'all') {
-    panel.classList.remove('show');
+function initNavigation() {
+  document.querySelectorAll('[data-go]').forEach((btn) => (btn.onclick = () => showPage(btn.dataset.go)));
+  document.getElementById('back-btn').onclick = () => {
+    if (history.state && history.state.page && history.state.page !== 'home') history.back();
+    else showPage('home');
+  };
+  window.addEventListener('popstate', (e) => {
+    const st = e.state || { page: 'home' };
+    showPage(st.page || 'home', { district: st.district || '', push: false });
+  });
+  history.replaceState({ page: 'home' }, '', '#');
+  document.body.dataset.depth = '0';
+  document.body.dataset.page = 'home';
+}
+function renderCurrentPage() {
+  if (currentPage === 'home') renderHome();
+  else if (currentPage === 'districts') renderDistrictsPage();
+  else if (currentPage === 'district') renderDistrictPage(currentDistrict);
+  else if (currentPage === 'report') renderReportPage();
+  else if (currentPage === 'meeting') renderMeetingPage();
+  else if (currentPage === 'activity') renderActivityBoard();
+  else if (currentPage === 'exclude') renderExcludePage();
+  else if (currentPage === 'daily') renderDaily();
+  refreshIcons();
+}
+// loadAll이 데이터를 받은 뒤 부르는 함수입니다.
+function renderMonthly() {
+  renderHome();
+  if (currentPage !== 'home') renderCurrentPage();
+}
+
+function reportFor(district, month = elMonth.value) {
+  return reportOf(getMonthlyActivity(district, month));
+}
+function renderHome() {
+  const month = elMonth.value;
+  const rows = monthRowsAll();
+  const submitted = new Set(rows.map((s) => s.구역)).size;
+  const reports = ALL_DISTRICTS.filter((d) => reportFor(d, month)).length;
+  const excludedDays = [...statsExcluded.keys()].filter((d) => d.startsWith(month)).length;
+  const gatherings = monthGatherings().length;
+  const n = ALL_DISTRICTS.length;
+  document.getElementById('home-kpis').innerHTML = `
+    <button type="button" class="kpi" data-go="districts"><small>출석 제출</small><b>${submitted}<span>/${n}</span></b><em>구역</em></button>
+    <button type="button" class="kpi" data-go="report"><small>월간 보고</small><b>${reports}<span>/${n}</span></b><em>구역</em></button>
+    <button type="button" class="kpi" data-go="exclude"><small>집회·제외</small><b>${excludedDays + gatherings}</b><em>건</em></button>`;
+  document.querySelectorAll('#home-kpis [data-go]').forEach((b) => (b.onclick = () => showPage(b.dataset.go)));
+  const audit = buildStatsAudit(month);
+  const warn = audit
+    ? ALL_DISTRICTS.filter((d) => { const x = districtIssues(audit, d); return x.length && x[0] !== '미제출'; }).length
+    : 0;
+  document.getElementById('menu-sub-districts').textContent =
+    `${submitted}개 구역 제출${warn ? ` · 확인 필요 ${warn}` : ''}`;
+  document.getElementById('menu-sub-report').textContent = `${reports} / ${n} 구역 제출`;
+  const acts = allMonthlyActivities.filter((x) => x.월 === month);
+  const ev = acts.reduce((a, x) => a + (Array.isArray(x.전도) ? x.전도.length : 0), 0);
+  const vi = acts.reduce((a, x) => a + (Array.isArray(x.심방) ? x.심방.length : 0), 0);
+  document.getElementById('menu-sub-activity').textContent = `전도 ${ev}명 · 심방 ${vi}명`;
+  document.getElementById('menu-sub-exclude').textContent =
+    excludedDays + gatherings ? `제외일 ${excludedDays} · 집회 표시 ${gatherings}` : '없음';
+}
+
+function districtIssues(audit, district) {
+  const out = [];
+  if (audit.issues.missing.includes(district)) return ['미제출'];
+  audit.issues.thin.filter((x) => x.district === district)
+    .forEach((x) => out.push(`${SHORT_TYPE[x.type]} ${x.n}/${x.expected}회`));
+  audit.issues.weekday.filter((x) => x.district === district)
+    .forEach((x) => out.push(`${Number(x.date.slice(8))}일 요일 확인`));
+  return out;
+}
+function renderDistrictsPage() {
+  const wrap = document.getElementById('district-list');
+  const month = elMonth.value;
+  const audit = buildStatsAudit(month);
+  if (!audit) {
+    wrap.innerHTML = emptyMsg('월을 선택해주세요.');
     return;
   }
-  panel.classList.toggle('show', statsExcludeOpen);
-  if (!statsExcludeOpen) return;
-
-  const dates = [...new Set([...statsDatesInMonth(monthKey, 0), ...statsDatesInMonth(monthKey, 3)])].sort();
-  chips.innerHTML = dates
-    .map((date) => {
-      const on = statsExcluded.has(date),
-        day = Number(date.slice(8)),
-        wd = statsDayLabel(statsDayOf(date));
-      const reason = on ? statsExcluded.get(date) : '';
-      return `<button type="button" class="stats-date-chip ${on ? 'on' : ''}" data-stats-ex-date="${date}" title="${escapeHtml(reason)}">${day}일 ${wd}${on ? ` · ${escapeHtml(reason)}` : ''}</button>`;
+  const body = audit.districtRows
+    .map((row) => {
+      const issues = districtIssues(audit, row.district);
+      const missing = issues[0] === '미제출';
+      const avg = (t) => (row.meets[t]?.avg === null || row.meets[t]?.avg === undefined ? '—' : fmt(row.meets[t].avg));
+      const chip = missing
+        ? '<span class="chip no">미제출</span>'
+        : issues.length
+          ? `<span class="chip warn" title="${escapeHtml(issues.join(', '))}">확인 필요</span>`
+          : '<span class="chip ok">정상</span>';
+      return `<tr class="tap" data-district="${escapeHtml(row.district)}"><td class="left">${escapeHtml(row.district)}</td><td>${avg('주일말씀')}</td><td>${avg('수요말씀')}</td><td>${avg('구역모임')}</td><td>${row.total || '—'}</td><td>${chip}</td></tr>`;
     })
     .join('');
+  wrap.innerHTML = `<table class="t"><thead><tr><th class="left">구역</th><th>주일</th><th>수요</th><th>구역모임</th><th>총원</th><th>상태</th></tr></thead><tbody>${body}</tbody></table><p class="hint">평균 출석 인원이에요. 구역을 누르면 자세히 볼 수 있어요.</p>`;
+  wrap.querySelectorAll('[data-district]').forEach((tr) =>
+    (tr.onclick = () => showPage('district', { district: tr.dataset.district })),
+  );
+}
+function renderDistrictPage(district) {
+  const wrap = document.getElementById('district-detail');
+  if (!district) {
+    wrap.innerHTML = emptyMsg('구역을 선택해주세요.');
+    return;
+  }
+  const month = elMonth.value;
+  const audit = buildStatsAudit(month);
+  const row = audit?.districtRows.find((r) => r.district === district);
+  const issues = audit ? districtIssues(audit, district) : [];
+  const all = monthRowsAll()
+    .filter((s) => s.구역 === district)
+    .sort((a, b) => (a.날짜 || '').localeCompare(b.날짜 || '') || (a.모임 || '').localeCompare(b.모임 || ''));
+  const stat = all.filter((s) => !isStatExcluded(s));
+  const total = row?.total || 0;
+  const meetBody = MEETING_TYPES.map((t) => {
+    const m = row?.meets[t];
+    const rate = m?.pct === null || m?.pct === undefined ? '—' : `${Math.round(m.pct * 100)}%`;
+    return `<tr><td class="left">${SHORT_TYPE[t]}</td><td>${m ? `${m.n}/${m.expected}` : '—'}</td><td>${m?.avg === null || m?.avg === undefined ? '—' : fmt(m.avg)}</td><td>${rate}</td></tr>`;
+  }).join('');
+  const catBody = MEETING_TYPES.map((t) => {
+    const of = stat.filter((s) => s.모임 === t);
+    const cells = CAT_NAMES.map((c) => `<td>${of.length ? fmt(of.reduce((a, s) => a + getCategoryCount(s, c), 0) / of.length) : '—'}</td>`).join('');
+    return `<tr><td class="left">${SHORT_TYPE[t]}</td>${cells}</tr>`;
+  }).join('');
+  const sessions = all
+    .map((s) => {
+      const present = getSubmissionTotal(s);
+      const tag = s.집회 === true ? '<span class="chip warn">집회</span>' : statsExcluded.has(s.날짜) ? '<span class="chip">제외일</span>' : '';
+      return `<tr class="tap" data-id="${escapeHtml(s.id)}"><td class="left">${Number(s.날짜.slice(5, 7))}/${Number(s.날짜.slice(8))}</td><td>${SHORT_TYPE[s.모임] || escapeHtml(s.모임)}</td><td>${present}</td><td>${tag}</td></tr>`;
+    })
+    .join('');
+  wrap.innerHTML = `
+    <div class="mini-kpis"><div><small>총원</small><b>${total || '—'}</b></div><div><small>제출</small><b>${all.length}회</b></div><div><small>상태</small><b class="${issues.length ? 'warn-text' : 'ok-text'}">${issues.length ? escapeHtml(issues[0]) : '정상'}</b></div></div>
+    ${issues.length > 1 ? `<p class="hint warn-text">${escapeHtml(issues.join(' · '))}</p>` : ''}
+    <div class="card"><div class="card-title">모임별 <span class="card-hint">${escapeHtml(monthLabelShort(month))}</span></div>
+      <table class="t"><thead><tr><th class="left">모임</th><th>회차</th><th>평균</th><th>참석률</th></tr></thead><tbody>${meetBody}</tbody></table></div>
+    <div class="card"><div class="card-title">회별 평균</div>
+      <table class="t"><thead><tr><th class="left">모임</th>${CAT_NAMES.map((c) => `<th>${SHORT_CAT[c]}</th>`).join('')}</tr></thead><tbody>${catBody}</tbody></table></div>
+    <div class="card"><div class="card-title">제출 기록</div>
+      ${sessions ? `<table class="t"><thead><tr><th class="left">날짜</th><th>모임</th><th>출석</th><th></th></tr></thead><tbody>${sessions}</tbody></table><p class="hint">줄을 누르면 수정할 수 있어요.</p>` : emptyMsg('이 달 제출 기록이 없어요.')}</div>`;
+  wrap.querySelectorAll('tr[data-id]').forEach((tr) => {
+    const s = all.find((x) => String(x.id) === tr.dataset.id);
+    tr.onclick = () => s && openPinModal(() => openEditModal(s));
+  });
+}
 
-  const monthExcluded = [...statsExcluded.entries()].filter(([d]) => d.startsWith(monthKey));
-  status.textContent = monthExcluded.length
-    ? `현재 ${monthExcluded.length}일 제외 중: ${monthExcluded.map(([d, r]) => `${Number(d.slice(8))}일 ${r}`).join(' · ')}`
-    : '현재 제외된 날짜가 없습니다.';
+let reportRows = [];
+function renderReportPage() {
+  const month = elMonth.value;
+  reportRows = ALL_DISTRICTS.map((district) => ({ district, report: reportFor(district, month) }));
+  const wrap = document.getElementById('report-wrap');
+  const badge = document.getElementById('report-badge');
+  const done = reportRows.filter((r) => r.report);
+  badge.textContent = `${done.length} / ${reportRows.length}`;
+  badge.className = `badge ${done.length === reportRows.length ? 'badge-ok' : 'badge-no'}`;
+  const num = (v) => (v === undefined || v === null ? '—' : escapeHtml(v));
+  const body = reportRows
+    .map(({ district, report: r }) => {
+      if (!r) return `<tr class="muted-row"><td class="left">${escapeHtml(district)}</td><td colspan="6"><span class="chip no">미제출</span></td></tr>`;
+      return `<tr><td class="left">${escapeHtml(district)}<small>${escapeHtml(r.작성자 || '')}</small></td><td>${num(r.주일말씀)}</td><td>${num(r.수요말씀)}</td><td>${num(r.구역모임)}</td><td>${num(r.총원)}</td><td>${num(r.전도)}</td><td>${num(r.심방)}</td></tr>`;
+    })
+    .join('');
+  const t = reportTotals(done);
+  const total = `<tr class="total-row"><td class="left">합계</td><td>${t.주일말씀}</td><td>${t.수요말씀}</td><td>${t.구역모임}</td><td>${t.총원}</td><td>${t.전도}</td><td>${t.심방}</td></tr>`;
+  wrap.innerHTML = `<table class="t"><thead><tr><th class="left">구역</th><th>주일</th><th>수요</th><th>모임</th><th>총원</th><th>전도</th><th>심방</th></tr></thead><tbody>${body}${total}</tbody></table>`;
+}
+function reportTotals(rows) {
+  const keys = ['주일말씀', '수요말씀', '구역모임', '총원', '전도', '심방'];
+  return Object.fromEntries(keys.map((k) => [k, rows.reduce((n, r) => n + (Number(r.report?.[k]) || 0), 0)]));
+}
 
-  chips.querySelectorAll('[data-stats-ex-date]').forEach((btn) => {
-    btn.onclick = () => openPinModal(() => toggleStatsExcludedDate(btn.dataset.statsExDate));
+function renderMeetingPage() {
+  const rows = monthStatRows();
+  const all = monthRowsAll();
+  const { typeStats, catStats } = summarizeRows(rows);
+  const meetBody = MEETING_TYPES.map((type) => {
+    const st = typeStats[type];
+    const dates = new Set(rows.filter((s) => s.모임 === type).map((s) => s.날짜));
+    const avg = dates.size ? st.present / dates.size : 0;
+    const submitRate = safeRate(all.filter((s) => s.모임 === type).length, expectedSubmissionCount(all, type));
+    return `<tr><td class="left">${SHORT_TYPE[type]}</td><td>${fmt(avg)}</td><td>${safeRate(st.present, st.registered)}%</td><td>${submitRate}%</td></tr>`;
+  }).join('');
+  document.getElementById('meeting-stats-wrap').innerHTML = rows.length
+    ? `<table class="t"><thead><tr><th class="left">모임</th><th>평균 출석</th><th>참석률</th><th>제출률</th></tr></thead><tbody>${meetBody}</tbody></table><p class="hint">평균 출석은 하루 전체 구역 합계예요.</p>`
+    : emptyMsg('이 달 기록이 없어요.');
+  const catBody = CAT_NAMES.map((cat) => {
+    const st = catStats[cat];
+    return `<tr><td class="left">${cat}</td><td>${fmt(st.submissions ? st.present / st.submissions : 0)}</td><td>${safeRate(st.present, st.registered)}%</td></tr>`;
+  }).join('');
+  document.getElementById('category-stats-wrap').innerHTML = rows.length
+    ? `<table class="t"><thead><tr><th class="left">회</th><th>평균 출석</th><th>참석률</th></tr></thead><tbody>${catBody}</tbody></table>`
+    : emptyMsg('이 달 기록이 없어요.');
+}
+
+function renderExcludePage() {
+  const month = elMonth.value;
+  const chips = document.getElementById('stats-date-chips');
+  const dates = [...new Set([...datesInMonthByWeekday(month, 0), ...datesInMonthByWeekday(month, 3)])].sort();
+  chips.innerHTML = dates
+    .map((date) => {
+      const on = statsExcluded.has(date);
+      const wd = ['일', '월', '화', '수', '목', '금', '토'][dayOfDateKey(date)];
+      return `<button type="button" class="date-chip ${on ? 'on' : ''}" data-ex-date="${date}">${Number(date.slice(8))}일 ${wd}${on ? `<small>${escapeHtml(statsExcluded.get(date))}</small>` : ''}</button>`;
+    })
+    .join('');
+  chips.querySelectorAll('[data-ex-date]').forEach((b) => (b.onclick = () => openPinModal(() => toggleStatsExcludedDate(b.dataset.exDate))));
+  const list = monthGatherings();
+  const wrap = document.getElementById('gathering-list');
+  wrap.innerHTML = list.length
+    ? `<table class="t"><thead><tr><th class="left">구역</th><th>날짜</th><th>모임</th><th></th></tr></thead><tbody>${list
+        .map((s) => `<tr><td class="left">${escapeHtml(s.구역)}</td><td>${Number(s.날짜.slice(5, 7))}/${Number(s.날짜.slice(8))}</td><td>${SHORT_TYPE[s.모임] || escapeHtml(s.모임)}</td><td><button type="button" class="mini-btn" data-ungather="${escapeHtml(s.구역)}|${escapeHtml(s.id)}">해제</button></td></tr>`)
+        .join('')}</tbody></table>`
+    : emptyMsg('이 달은 없어요.');
+  wrap.querySelectorAll('[data-ungather]').forEach((b) => {
+    const [district, id] = b.dataset.ungather.split('|');
+    b.onclick = () => openPinModal(() => clearGathering(district, id));
   });
 }
 async function toggleStatsExcludedDate(date) {
   if (statsExcluded.has(date)) {
-    if (!confirm(`${date} 제외 설정을 해제할까요?`)) return;
+    if (!confirm(`${date} 제외를 풀까요?`)) return;
     statsExcluded.delete(date);
   } else {
-    const reason = prompt(`${date} 통계 제외 사유를 입력해주세요.`, `수양회`);
+    const reason = prompt(`${date} 제외 사유 (예: 집회, 수양회)`, '집회');
     if (reason === null) return;
-    statsExcluded.set(date, String(reason).trim() || '모임 없음');
+    statsExcluded.set(date, String(reason).trim() || '집회');
   }
   try {
     const excluded = [...statsExcluded.entries()]
       .sort((a, b) => a[0].localeCompare(b[0]))
-      .map(([date, reason]) => ({ date, reason }));
+      .map(([d, r]) => ({ date: d, reason: r }));
     await setDoc(doc(db, 'settings', 'stats'), { excluded, updatedAt: serverTimestamp() }, { merge: true });
-    renderStatsAudit();
   } catch (e) {
     alert('제외일 저장 실패: ' + e.message);
   }
+  renderMonthly();
+}
+async function clearGathering(district, id) {
+  const s = allSubmissions.find((x) => x.구역 === district && String(x.id) === id);
+  if (!s || !confirm(`${district} ${s.날짜} ${s.모임}의 집회 표시를 풀까요?\n다시 통계에 들어갑니다.`)) return;
+  try {
+    await setDoc(doc(db, 'submissions', district, 'records', id), { 집회: false }, { merge: true });
+    s.집회 = false;
+    renderMonthly();
+  } catch (e) {
+    alert('해제 실패: ' + e.message);
+  }
 }
 
-function renderMonthly() {
-  elMonthContext.textContent = getMonthLabel(elMonth.value);
-  renderMonthlyCheck();
-  renderActivityBoard();
-  renderStatsAudit();
-  const rows = getMonthFilteredRows();
-  if (!rows.length) {
-    document.getElementById('monthly-summary').innerHTML =
-      '<div class="empty-msg">해당 기간 제출 데이터가 없습니다</div>';
-    document.getElementById('monthly-district-list').innerHTML =
-      '<div class="empty-msg">제출한 구역이 없습니다</div>';
-    document.getElementById('session-rate-wrap').innerHTML =
-      '<div class="empty-msg">해당 기간 제출 데이터가 없습니다</div>';
-    const detailCard = document.getElementById('monthly-district-detail-card');
-    if (detailCard) detailCard.style.display = 'none';
-    const badge = document.getElementById('monthly-district-badge');
-    if (badge) {
-      badge.textContent = '0개 구역';
-      badge.className = 'badge badge-no';
-    }
-    if (elMonth.value !== 'all') {
-      renderMeetingStats([], summarizeRows([]).typeStats);
-    } else {
-      document.getElementById('meeting-stats-wrap').innerHTML = '<div class="empty-msg">기록 없음</div>';
-    }
-    document.getElementById('category-stats-wrap').innerHTML = '<div class="empty-msg">기록 없음</div>';
-    return;
-  }
-  const submittedDistrictSet = new Set(rows.map((s) => s.구역).filter(Boolean));
-  const submittedOfficial = ALL_DISTRICTS.filter((d) => submittedDistrictSet.has(d)).length;
-  const missingCount = Math.max(ALL_DISTRICTS.length - submittedOfficial, 0);
-  const recordCount = rows.length;
-  document.getElementById('monthly-summary').innerHTML =
-    `<div class="summary-grid"><div class="summary-card"><div class="summary-icon"><i data-lucide="map-pinned"></i></div><div class="s-label">제출 구역</div><div class="s-num">${submittedDistrictSet.size}개</div></div><div class="summary-card missing-card"><div class="summary-icon"><i data-lucide="triangle-alert"></i></div><div class="s-label">미제출 구역</div><div class="s-num">${missingCount}개</div></div><div class="summary-card"><div class="summary-icon"><i data-lucide="clipboard-check"></i></div><div class="s-label">제출 기록</div><div class="s-num">${recordCount}건</div></div></div>`;
-  const { typeStats, catStats } = summarizeRows(rows);
-  renderMonthlyDistricts(rows);
-  renderSessionRateStats();
-  renderMeetingStats(rows, typeStats);
-  renderCategoryStats(catStats);
-  refreshIcons();
-}
-function renderMonthlyDistricts(rows) {
-  const list = document.getElementById('monthly-district-list'),
-    badge = document.getElementById('monthly-district-badge'),
-    detailCard = document.getElementById('monthly-district-detail-card');
-  if (detailCard) detailCard.style.display = 'none';
-  const map = {};
-  rows.forEach((s) => {
-    if (!s.구역) return;
-    if (!map[s.구역]) map[s.구역] = [];
-    map[s.구역].push(s);
-  });
-  const districts = ALL_DISTRICTS.filter((d) => map[d]?.length);
-  const extra = Object.keys(map)
-    .filter((d) => !ALL_DISTRICTS.includes(d))
-    .sort((a, b) => a.localeCompare(b, 'ko'));
-  const all = [...districts, ...extra];
-  if (badge) {
-    badge.textContent = `${all.length}개 구역`;
-    badge.className = `badge ${all.length ? 'badge-ok' : 'badge-no'}`;
-  }
-  if (!all.length) {
-    list.innerHTML = '<div class="empty-msg">제출한 구역이 없습니다</div>';
-    return;
-  }
-  list.innerHTML = `<div class="monthly-district-grid">${all
-    .map((d) => {
-      const districtRows = map[d] || [];
-      const counts = MEETING_TYPES.map((t) => districtRows.filter((s) => s.모임 === t).length);
-      return `<button type="button" class="submit-district-card" data-district="${escapeHtml(d)}"><div class="district-card-title"><span>${escapeHtml(d)}</span><span class="district-card-count">${districtRows.length}건</span></div><div class="district-card-sub">주일 ${counts[0]} · 수요 ${counts[1]} · 구역 ${counts[2]}<br>눌러서 상세 통계 보기</div></button>`;
-    })
-    .join('')}</div>`;
-  list.querySelectorAll('.submit-district-card').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      if (elSessionRateDistrict) elSessionRateDistrict.value = btn.dataset.district;
-      renderSessionRateStats();
-      renderMonthlyDistrictDetail(btn.dataset.district);
-    });
-  });
-}
-function getSessionMonthFilteredRows() {
-  const district = elSessionRateDistrict?.value;
-  const month = elSessionRateMonth?.value || elMonth.value;
-  return allSubmissions
-    .filter((s) => s.구역 === district)
-    .filter((s) => s.날짜 && (month === 'all' || s.날짜.startsWith(month)))
-    .sort((a, b) => (a.날짜 || '').localeCompare(b.날짜 || '') || (a.모임 || '').localeCompare(b.모임 || ''));
-}
-function renderSessionRateStats() {
-  const wrap = document.getElementById('session-rate-wrap');
-  if (!wrap || !elSessionRateDistrict || !elSessionRateMonth) return;
-  if (!elSessionRateDistrict.value && ALL_DISTRICTS.length) elSessionRateDistrict.value = ALL_DISTRICTS[0];
-  const rows = getSessionMonthFilteredRows();
-  if (!rows.length) {
-    wrap.innerHTML = '<div class="empty-msg">선택한 구역/월의 제출 기록이 없습니다</div>';
-    return;
-  }
-  const totalPresent = rows.reduce((sum, s) => sum + getSubmissionTotal(s), 0);
-  const totalRegistered = rows.reduce((sum, s) => sum + getSubmissionRegisteredTotal(s), 0);
-  const avgRate = safeRate(totalPresent, totalRegistered);
-  const avgPresent = rows.length ? totalPresent / rows.length : 0;
-  wrap.innerHTML = `<div class="session-rate-kpi-grid"><div class="session-rate-kpi"><div class="label">회차</div><div class="value">${rows.length}회</div></div><div class="session-rate-kpi"><div class="label">평균 참여율</div><div class="value">${avgRate}%</div></div><div class="session-rate-kpi"><div class="label">평균 출석</div><div class="value">${avgPresent.toFixed(1)}명</div></div></div><div class="session-rate-list">${rows
-    .map((s) => {
-      const present = getSubmissionTotal(s),
-        registered = getSubmissionRegisteredTotal(s),
-        rate = safeRate(present, registered),
-        fillClass = rate >= 70 ? '' : rate >= 40 ? 'mid' : 'low';
-      const cats = CAT_NAMES.map((c) => {
-        const cp = getCategoryCount(s, c),
-          cr = getCategoryAllNames(s, c).length;
-        return `<div class="session-rate-cat">${c}<b>${cp}/${cr}</b></div>`;
-      }).join('');
-      return `<div class="session-rate-item"><div class="session-rate-head"><div class="session-rate-title">${formatDate(s.날짜).replace(/^\d{4}\. /, '')} ${escapeHtml(s.모임)}</div><div class="session-rate-percent">${rate}%</div></div><div class="session-rate-sub">출석 ${present}명 / 총원 ${registered}명</div><div class="session-rate-track"><div class="session-rate-fill ${fillClass}" style="width:${clampPct(rate)}%;"></div></div><div class="session-rate-cats">${cats}</div></div>`;
-    })
-    .join(
-      '',
-    )}</div><div class="session-rate-help">참여율 = 해당 회차 출석 합계 ÷ 월간 총원 × 100 · 관리자 확정값 우선</div>`;
-}
-function renderMonthlyDistrictDetail(district) {
-  const detailCard = document.getElementById('monthly-district-detail-card'),
-    title = document.getElementById('monthly-district-detail-title'),
-    detail = document.getElementById('monthly-district-detail');
-  const rows = getMonthFilteredRows()
-    .filter((s) => s.구역 === district)
-    .sort((a, b) => (a.날짜 || '').localeCompare(b.날짜 || '') || (a.모임 || '').localeCompare(b.모임 || ''));
-  if (!rows.length) {
-    detail.innerHTML = '<div class="empty-msg">해당 구역 제출 기록이 없습니다</div>';
-    detailCard.style.display = 'block';
-    return;
-  }
-  title.textContent = `${district} · ${elMonth.value === 'all' ? '전체 기간' : getMonthLabel(elMonth.value).replace(' 월별 통계', '')}`;
-  const totalPresent = rows.reduce((a, s) => a + getSubmissionTotal(s), 0),
-    totalRegistered = rows.reduce((a, s) => a + getSubmissionRegisteredTotal(s), 0),
-    avg = rows.length ? totalPresent / rows.length : 0;
-  let table =
-    '<table class="meeting-table"><thead><tr><th>모임</th><th>제출</th><th>평균출석</th><th>참여율</th><th>은장평균</th><th>봉사평균</th><th>어머니평균</th><th>청년평균</th></tr></thead><tbody>';
-  MEETING_TYPES.forEach((type) => {
-    const typeRows = rows.filter((s) => s.모임 === type),
-      present = typeRows.reduce((a, s) => a + getSubmissionTotal(s), 0),
-      registered = typeRows.reduce((a, s) => a + getSubmissionRegisteredTotal(s), 0),
-      catVals = CAT_NAMES.map((c) =>
-        typeRows.length ? typeRows.reduce((a, s) => a + getCategoryCount(s, c), 0) / typeRows.length : 0,
-      );
-    table += `<tr><td><div class="meeting-name"><span class="meeting-dot"></span><span>${type}</span></div></td><td>${typeRows.length}회</td><td><span class="avg-chip">${typeRows.length ? (present / typeRows.length).toFixed(1) : '0.0'}명</span></td><td>${rateBox(safeRate(present, registered))}</td><td class="td-eun">${catVals[0].toFixed(1)}</td><td class="td-bong">${catVals[1].toFixed(1)}</td><td class="td-mom">${catVals[2].toFixed(1)}</td><td class="td-youth">${catVals[3].toFixed(1)}</td></tr>`;
-  });
-  table += '</tbody></table>';
-  detail.innerHTML = `<div class="district-kpi-grid"><div class="district-kpi"><div class="kpi-label">제출 기록</div><div class="kpi-value">${rows.length}건</div><div class="kpi-sub">선택 기간</div></div><div class="district-kpi"><div class="kpi-label">평균 출석</div><div class="kpi-value">${avg.toFixed(1)}명</div><div class="kpi-sub">제출 1회 기준</div></div><div class="district-kpi"><div class="kpi-label">참여율</div><div class="kpi-value">${safeRate(totalPresent, totalRegistered)}%</div><div class="kpi-sub">전체 대비</div></div></div>${table}<div class="session-dot-wrap">${rows.map((s) => `<span class="session-dot">${formatDate(s.날짜).replace(/^\d{4}\. /, '')}${s.모임.replace('말씀', '')}</span>`).join('')}</div>`;
-  detailCard.style.display = 'block';
-  detailCard.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  refreshIcons();
-}
-function renderMeetingStats(rows, typeStats) {
-  let html =
-    '<table class="meeting-table"><thead><tr><th>모임</th><th>날짜당<br>전체 구역 평균</th><th>참여율</th><th>제출률</th></tr></thead><tbody>';
-  MEETING_TYPES.forEach((type) => {
-    const st = typeStats[type];
-    const dates = new Set(rows.filter((s) => s.모임 === type).map((s) => s.날짜));
-    const avg = dates.size ? st.present / dates.size : 0;
-    const attendanceRate = safeRate(st.present, st.registered);
-    const submitRate = safeRate(st.submissions, expectedSubmissionCount(rows, type));
-    html += `<tr><td><div class="meeting-name"><span class="meeting-dot"></span><span>${type}</span></div></td><td><span class="avg-chip">${avg.toFixed(1)}명</span></td><td>${rateBox(attendanceRate)}</td><td>${rateBox(submitRate)}</td></tr>`;
-  });
-  html += '</tbody></table>';
-  document.getElementById('meeting-stats-wrap').innerHTML = html;
-}
-function renderCategoryStats(catStats) {
-  let html = '<div class="category-grid">';
-  CAT_NAMES.forEach((cat) => {
-    const st = catStats[cat],
-      avg = st.submissions ? st.present / st.submissions : 0,
-      rate = safeRate(st.present, st.registered),
-      meta = CAT_META[cat] || { cardClass: 'cat-eun', icon: 'users-round' };
-    html += `<div class="cat-card ${meta.cardClass}"><div class="cat-icon"><i data-lucide="${meta.icon}"></i></div><div class="cat-name">${cat}</div><div class="cat-count">${avg.toFixed(1)}<span class="slash"> 명 / 구역·회차</span></div><div class="cat-rate">${rate}%</div><div class="progress"><div style="width:${Math.min(rate, 100)}%;"></div></div></div>`;
-  });
-  html += '</div>';
-  document.getElementById('category-stats-wrap').innerHTML = html;
-}
 function renderDaily() {
   const date = elDate.value,
     type = elType.value,
@@ -997,7 +1023,7 @@ function renderDaily() {
 }
 function renderDistrictTable(todayData) {
   let html =
-    '<table class="district-table"><thead><tr><th>구역</th><th>은장</th><th>봉사</th><th>어머니</th><th>청년</th><th>합계</th></tr></thead><tbody>';
+    '<table class="t district-table"><thead><tr><th>구역</th><th>은장</th><th>봉사</th><th>어머니</th><th>청년</th><th>합계</th></tr></thead><tbody>';
   ALL_DISTRICTS.forEach((d) => {
     const s = todayData[d];
     if (!s) {
@@ -1023,21 +1049,14 @@ function renderDistrictTable(todayData) {
 }
 function renderTotal(todayData) {
   const submitted = Object.values(todayData);
+  const wrap = document.getElementById('total-wrap');
   if (!submitted.length) {
-    document.getElementById('total-wrap').innerHTML = '<div class="empty-msg">제출된 데이터가 없습니다</div>';
+    wrap.innerHTML = '<div class="empty-msg">제출된 구역이 없어요.</div>';
     return;
   }
-  const t = {};
-  CAT_NAMES.forEach((c) => (t[c] = 0));
-  submitted.forEach((s) => CAT_NAMES.forEach((c) => (t[c] += getCategoryCount(s, c))));
+  const t = Object.fromEntries(CAT_NAMES.map((c) => [c, submitted.reduce((a, s) => a + getCategoryCount(s, c), 0)]));
   const grand = CAT_NAMES.reduce((a, c) => a + t[c], 0);
-  document.getElementById('total-wrap').innerHTML =
-    `<div class="category-grid" style="grid-template-columns:repeat(2,1fr);">${CAT_NAMES.map((c) => {
-      const meta = CAT_META[c] || { cardClass: 'cat-eun', icon: 'users-round' };
-      return `<div class="cat-card ${meta.cardClass}"><div class="cat-icon"><i data-lucide="${meta.icon}"></i></div><div class="cat-name">${c}</div><div class="cat-count">${t[c]}<span class="slash"> 명</span></div></div>`;
-    }).join(
-      '',
-    )}</div><div class="note" style="background:linear-gradient(135deg,var(--navy),var(--primary));color:white;text-align:center;font-weight:950;font-size:1rem;">총 ${grand}명 참석 (${submitted.length}개 구역 제출)</div>`;
+  wrap.innerHTML = `<table class="t"><thead><tr>${CAT_NAMES.map((c) => `<th>${c.replace('회', '')}</th>`).join('')}<th>합계</th></tr></thead><tbody><tr>${CAT_NAMES.map((c) => `<td>${t[c]}</td>`).join('')}<td><b>${grand}</b></td></tr></tbody></table><p class="hint">${submitted.length}개 구역 제출</p>`;
 }
 function getFilteredPersonalSubmissions() {
   return allSubmissions
@@ -1618,36 +1637,6 @@ async function exportRosterExcel() {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function switchTab(tab) {
-  currentTab = tab;
-  document.querySelectorAll('.tab-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
-  document.getElementById('tab-monthly').style.display = tab === 'monthly' ? 'block' : 'none';
-  document.getElementById('tab-personal').style.display = tab === 'personal' ? 'block' : 'none';
-  document.getElementById('tab-daily').style.display = tab === 'daily' ? 'block' : 'none';
-  document.getElementById('tab-roster').style.display = tab === 'roster' ? 'block' : 'none';
-  document.getElementById('tab-report').style.display = tab === 'report' ? 'block' : 'none';
-  if (tab === 'report') {
-    elMonthContext.textContent = '구역별 월간 보고';
-    loadReports();
-  }
-  if (tab === 'monthly') {
-    elMonthContext.textContent = getMonthLabel(elMonth.value);
-    renderMonthly();
-  }
-  if (tab === 'personal') {
-    elMonthContext.textContent = '개인별 출석 현황';
-    renderPersonal();
-  }
-  if (tab === 'daily') {
-    elMonthContext.textContent = '일자별 제출현황';
-    renderDaily();
-  }
-  if (tab === 'roster') {
-    elMonthContext.textContent = '구역 명단 관리';
-    renderRosterAdmin();
-  }
-  refreshIcons();
-}
 async function openNoticeModal() {
   document.getElementById('notice-modal').classList.add('show');
   try {
@@ -1773,69 +1762,6 @@ async function exportExcelReport() {
   anchor.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
-// ── 월간 보고 종합 ──
-const elReportMonth = document.getElementById('report-month-select');
-let reportRows = [];
-let reportLoadId = 0;
-function fillReportMonths() {
-  const keep = elReportMonth.value || defaultReportMonth();
-  elReportMonth.innerHTML = recentMonthKeys(24)
-    .map((ym) => `<option value="${ym}">${ym.slice(0, 4)}년 ${Number(ym.slice(5))}월</option>`)
-    .join('');
-  if (![...elReportMonth.options].some((o) => o.value === keep)) {
-    elReportMonth.insertAdjacentHTML('afterbegin', `<option value="${keep}">${keep.slice(0, 4)}년 ${Number(keep.slice(5))}월</option>`);
-  }
-  elReportMonth.value = keep;
-}
-async function loadReports() {
-  const month = elReportMonth.value;
-  const wrap = document.getElementById('report-wrap');
-  const loadId = ++reportLoadId;
-  wrap.innerHTML = '<div class="loading">데이터 불러오는 중...</div>';
-  try {
-    const activities = await fetchAdminMonthlyActivities(month);
-    if (loadId !== reportLoadId) return;
-    const byDistrict = new Map(activities.filter((x) => x.월 === month).map((x) => [x.구역, reportOf(x)]));
-    reportRows = ALL_DISTRICTS.map((district) => ({ district, report: byDistrict.get(district) || null }));
-    renderReports();
-  } catch (e) {
-    if (loadId !== reportLoadId) return;
-    console.warn('report load failed', e);
-    reportRows = [];
-    wrap.innerHTML = '<div class="empty-msg">월간 보고를 불러오지 못했습니다.<br>새로고침을 눌러 다시 시도해주세요.</div>';
-  }
-}
-function reportTotals(rows) {
-  const keys = ['주일말씀', '수요말씀', '구역모임', '총원', '전도', '심방'];
-  return Object.fromEntries(keys.map((k) => [k, rows.reduce((n, r) => n + (Number(r.report?.[k]) || 0), 0)]));
-}
-function renderReports() {
-  const wrap = document.getElementById('report-wrap');
-  const badge = document.getElementById('report-badge');
-  const done = reportRows.filter((r) => r.report);
-  badge.textContent = `${done.length} / ${reportRows.length} 제출`;
-  badge.className = `badge ${done.length === reportRows.length ? 'badge-ok' : 'badge-no'}`;
-  const num = (v) => (v === undefined || v === null ? '—' : escapeHtml(v));
-  const body = reportRows
-    .map(({ district, report: r }) => {
-      if (!r) {
-        return `<tr class="report-missing"><td>${escapeHtml(district)}<span class="report-chip no">미제출</span></td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td></tr>`;
-      }
-      const when = r.제출일시 ? new Date(r.제출일시).toLocaleDateString('ko-KR', { month: 'numeric', day: 'numeric' }) : '';
-      return `<tr><td>${escapeHtml(district)}<span class="report-sub">${escapeHtml(r.작성자 || '')} · ${escapeHtml(when)}</span></td><td>${num(r.주일말씀)}</td><td>${num(r.수요말씀)}</td><td>${num(r.구역모임)}</td><td>${num(r.총원)}</td><td>${num(r.전도)}</td><td>${num(r.심방)}</td></tr>`;
-    })
-    .join('');
-  const t = reportTotals(done);
-  const total = `<tr class="report-total"><td>합계<span class="report-sub">${done.length}개 구역</span></td><td>${t.주일말씀}</td><td>${t.수요말씀}</td><td>${t.구역모임}</td><td>${t.총원}</td><td>${t.전도}</td><td>${t.심방}</td></tr>`;
-  const detail = done
-    .map(
-      ({ district, report: r }) =>
-        `<div class="report-detail-item"><b>${escapeHtml(district)}</b> · ${escapeHtml(r.작성자 || '')}<br>주일 ${escapeHtml(formatByCat(r.주일말씀회별))}<br>수요 ${escapeHtml(formatByCat(r.수요말씀회별))}<br>구역모임 ${escapeHtml(formatByCat(r.구역모임회별))}</div>`,
-    )
-    .join('');
-  wrap.innerHTML = `<div class="report-scroll"><table class="stats-table report-table"><thead><tr><th>구역</th><th>주일</th><th>수요</th><th>모임</th><th>총원</th><th>전도</th><th>심방</th></tr></thead><tbody>${body}${total}</tbody></table></div>${detail ? `<div class="card-title" style="margin-top:16px;"><i data-lucide="list"></i>회별 상세</div><div class="report-detail">${detail}</div>` : ''}`;
-  refreshIcons();
-}
 async function exportReportExcel() {
   if (!reportRows.length) {
     alert('불러온 월간 보고가 없습니다.');
@@ -1847,7 +1773,7 @@ async function exportReportExcel() {
     alert('엑셀 라이브러리를 불러오지 못했습니다. 인터넷 연결을 확인해주세요.');
     return;
   }
-  const month = elReportMonth.value;
+  const month = elMonth.value;
   const wb = new window.ExcelJS.Workbook(),
     ws = wb.addWorksheet(`${Number(month.slice(5))}월 보고`);
   ws.addRow(['구역', '제출', '작성자', '주일말씀', '수요말씀', '구역모임', '총원', '전도', '심방', '주일 회별', '수요 회별', '구역모임 회별', '제출일시']);
@@ -1881,34 +1807,14 @@ async function exportReportExcel() {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 function initEvents() {
-  fillReportMonths();
-  elReportMonth.onchange = loadReports;
-  document.getElementById('refresh-btn-report').onclick = loadReports;
   document.getElementById('report-export-btn').onclick = exportReportExcel;
-  document.getElementById('admin-home-btn').onclick = () => {
-    switchTab('monthly');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
+  initNavigation();
   document.getElementById('export-excel-btn').onclick = exportExcelReport;
   document.getElementById('open-notice-btn').onclick = () => openPinModal(openNoticeModal);
-  document.querySelectorAll('.tab-btn').forEach((b) => (b.onclick = () => switchTab(b.dataset.tab)));
   document.getElementById('refresh-btn-monthly').onclick = () =>
     loadAll({ scope: elMonth.value, force: true });
-  document.querySelectorAll('[data-stats-denom]').forEach(
-    (btn) =>
-      (btn.onclick = () => {
-        statsDenomMode = btn.dataset.statsDenom;
-        renderStatsAudit();
-      }),
-  );
-  document.getElementById('stats-exclude-toggle').onclick = () => {
-    statsExcludeOpen = !statsExcludeOpen;
-    renderStatsExcludePanel();
-  };
   document.getElementById('refresh-btn-personal').onclick = () =>
     loadAll({ scope: elPersonalMonth.value, force: true });
-  document.getElementById('refresh-btn-daily').onclick = () =>
-    loadAll({ scope: String(elDate.value || localDateKey()).slice(0, 7), force: true });
   document.getElementById('refresh-btn-roster').onclick = () =>
     loadAll({ scope: currentDataScope(), force: true });
   elRosterDistrict.onchange = renderRosterAdmin;
@@ -1916,23 +1822,13 @@ function initEvents() {
   document.getElementById('roster-add-btn').onclick = () => openPinModal(addRosterPerson);
   document.getElementById('roster-import-latest').onclick = () => openPinModal(importLatestRoster);
   document.getElementById('roster-export-btn').onclick = exportRosterExcel;
-  document.getElementById('close-monthly-district-detail').onclick = () => {
-    document.getElementById('monthly-district-detail-card').style.display = 'none';
-  };
   elMonth.onchange = async () => {
-    if (elSessionRateMonth) elSessionRateMonth.value = elMonth.value;
     await loadAll({ scope: elMonth.value });
   };
   elDate.onchange = () => loadAll({ scope: String(elDate.value || localDateKey()).slice(0, 7) });
   elType.onchange = renderDaily;
   [elPersonalDistrict, elPersonalCat, elPersonalType].forEach((el) => (el.onchange = renderPersonal));
   elPersonalMonth.onchange = () => loadAll({ scope: elPersonalMonth.value });
-  if (elSessionRateDistrict) elSessionRateDistrict.onchange = renderSessionRateStats;
-  if (elSessionRateMonth)
-    elSessionRateMonth.onchange = async () => {
-      await loadAll({ scope: elSessionRateMonth.value });
-      renderSessionRateStats();
-    };
   document.querySelectorAll('.pin-btn[data-n]').forEach((b) => (b.onclick = () => handlePin(b.dataset.n)));
   document.getElementById('pin-del').onclick = () => {
     pinInput = pinInput.slice(0, -1);

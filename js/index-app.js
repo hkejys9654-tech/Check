@@ -11,6 +11,7 @@ import {
 } from './data-model.js';
 import {
   deleteAttendance,
+  fetchStatsSettings,
   getDistrictRecords,
   getDistrictMonthRecords,
   getGlobalNotice,
@@ -18,6 +19,7 @@ import {
   getRoster,
   saveMonthlyActivity as saveMonthlyActivityRemote,
   saveRoster,
+  setGathering,
   submitAttendance,
 } from './firebase-store.js';
 import {
@@ -28,8 +30,8 @@ import {
   setPendingWrite,
 } from './sync-queue.js';
 import { escapeAttribute, escapeHtml as escapeHtmlValue, installAccessibleModals } from './ui-utils.js';
-import { initGoogleFormExport } from './google-form-export.js?v=2026.11.01-form-link-extraction';
-import { calculateMonthlyFormStats } from './google-form-utils.js?v=2026.11.01-form-link-extraction';
+import { initGoogleFormExport } from './google-form-export.js?v=2026.11.30-aqua';
+import { calculateMonthlyFormStats } from './google-form-utils.js?v=2026.11.30-aqua';
 import { initMonthlyReport, REPORT_FIELD } from './monthly-report.js?v=2026.11.28-monthly-report';
 import { switchDistrictRoster } from './roster-switch.js?v=2026.11.29-roster-2027';
 
@@ -698,6 +700,8 @@ function loadWorkingRecord() {
   updateSaveIndicator(saved !== null);
   updateRecordStatusBanner(saved !== null);
   updateAllVisuals();
+  updateGatheringButton();
+  document.body.dataset.meeting = elType.value;
 }
 
 function updateSaveIndicator(isSaved) {
@@ -927,35 +931,22 @@ async function loadMonthlyActivity() {
   renderMonthlyActivitySummary();
 }
 
+function activeRosterCount(district = elDistrict.value) {
+  const members = allRosterData[district]?.members;
+  if (Array.isArray(members) && members.length) return members.filter((m) => m && m.active !== false && m.name).length;
+  const local = getMembersForDistrict(district) || {};
+  return Object.values(local).reduce((n, list) => n + (Array.isArray(list) ? list.length : 0), 0);
+}
+
 function renderMonthlyActivitySummary() {
   const x = currentMonthlyActivity || {};
-  const leader = parseMonthlyNumber(x.구역장입력총원);
-  const admin = parseMonthlyNumber(x.관리자확정총원);
   const evangelism = Array.isArray(x.전도) ? x.전도 : [];
   const visits = Array.isArray(x.심방) ? x.심방 : [];
-
-  const leaderEl = document.getElementById('monthly-leader-total');
-  const adminEl = document.getElementById('monthly-admin-total');
-  leaderEl.textContent = leader === null ? '—' : `${leader}명`;
-  adminEl.textContent = admin === null ? '미확정' : `${admin}명`;
-  adminEl.className = x.상태 === '확인대기' ? 'wait' : admin !== null ? 'ok' : '';
-
+  const total = activeRosterCount();
+  document.getElementById('monthly-roster-total').textContent = total ? `${total}명` : '—';
   document.getElementById('monthly-evangelism-count').textContent = `${evangelism.length}명`;
   document.getElementById('monthly-visit-count').textContent = `${visits.length}명`;
-
-  const note = document.getElementById('monthly-activity-note');
-  if (!currentMonthlyActivity) {
-    note.textContent = '아직 월간 기록이 없습니다. 총원·전도·심방을 입력해주세요.';
-  } else if (x.상태 === '확인대기') {
-    note.textContent =
-      admin === null
-        ? '총원은 관리자 확인 대기 중입니다.'
-        : `총원 변경 확인 대기 중입니다. 현재 공식값은 관리자 확정 ${admin}명입니다.`;
-  } else if (admin !== null) {
-    note.textContent = `관리자가 ${admin}명으로 확정했습니다. 이 값이 통계 기준입니다.`;
-  } else {
-    note.textContent = '총원은 관리자 확인 전입니다.';
-  }
+  document.getElementById('monthly-activity-note').textContent = '총원은 명단 인원으로 자동 계산돼요.';
 }
 
 function addMonthlyEvangelismRow(item = {}) {
@@ -985,21 +976,8 @@ function addMonthlyVisitRow(item = {}) {
 function openMonthlyActivityModal() {
   const monthKey = getSelectedMonthKey();
   const x = currentMonthlyActivity || {};
-  const leader = parseMonthlyNumber(x.구역장입력총원);
-  const admin = parseMonthlyNumber(x.관리자확정총원);
-
   document.getElementById('monthly-activity-modal-title').textContent =
-    `${elDistrict.value} · ${monthKey} 월간 기록`;
-  document.getElementById('monthly-total-input').value = leader === null ? '' : leader;
-
-  const info = document.getElementById('monthly-confirm-info');
-  if (admin === null) {
-    info.innerHTML = '관리자 확정 전입니다.<br>총원을 저장하면 관리자에게 확인 대기로 표시됩니다.';
-  } else if (x.상태 === '확인대기') {
-    info.innerHTML = `현재 관리자 확정 총원 <b>${admin}명</b><br>새 구역장 입력값은 관리자 재확인 대기 중입니다.`;
-  } else {
-    info.innerHTML = `관리자 확정 총원 <b>${admin}명</b><br>현재 통계는 이 값을 기준으로 계산합니다.`;
-  }
+    `${elDistrict.value} · ${monthKey} 전도·심방`;
 
   const evWrap = document.getElementById('monthly-evangelism-rows');
   evWrap.innerHTML = '';
@@ -1035,52 +1013,11 @@ function collectMonthlyVisits() {
 }
 
 async function saveMonthlyActivity() {
-  const totalInput = document.getElementById('monthly-total-input');
-  const total = Number(totalInput.value);
-
-  if (!Number.isFinite(total) || total < 0) {
-    alert('총원을 입력해주세요.');
-    totalInput.focus();
-    return;
-  }
-
   const monthKey = getSelectedMonthKey();
-  let old = currentMonthlyActivity || null;
-
-  if (!old && typeof window.getMonthlyActivityFromFirebase === 'function') {
-    try {
-      old = await window.getMonthlyActivityFromFirebase(elDistrict.value, monthKey);
-    } catch (err) {
-      console.warn('monthly activity pre-load failed', err);
-    }
-  }
-
-  old = old || {};
-  const oldLeader = parseMonthlyNumber(old.구역장입력총원);
-  const admin = parseMonthlyNumber(old.관리자확정총원);
-  const totalChanged = oldLeader === null || oldLeader !== total;
-  const history = Array.isArray(old.총원이력) ? [...old.총원이력] : [];
-
-  if (totalChanged) {
-    history.push({
-      구분: '구역장입력',
-      값: total,
-      일시: new Date().toISOString(),
-    });
-  }
-
-  let status = old.상태 || '확인대기';
-  if (totalChanged) {
-    status = admin !== null && admin === total ? '확정' : '확인대기';
-  }
-
+  // 총원은 명단으로 자동 계산하므로 전도·심방만 저장합니다.
   const data = {
-    구역장입력총원: total,
     전도: collectMonthlyEvangelism(),
     심방: collectMonthlyVisits(),
-    상태: status,
-    총원이력: history,
-    구역장입력일시: totalChanged ? new Date().toISOString() : old.구역장입력일시 || '',
     구역장마지막수정일시: new Date().toISOString(),
   };
 
@@ -1092,12 +1029,7 @@ async function saveMonthlyActivity() {
     await window.saveMonthlyActivityToFirebase(elDistrict.value, monthKey, data);
     document.getElementById('monthly-activity-modal').classList.remove('show');
     await loadMonthlyActivity();
-
-    if (totalChanged && status === '확인대기') {
-      alert('월간 기록을 저장했습니다.\n총원 변경 내용은 관리자 확인 대기로 등록되었습니다.');
-    } else {
-      alert('월간 기록을 저장했습니다.');
-    }
+    alert('전도·심방을 저장했어요.');
   } catch (err) {
     alert('월간 기록 저장에 실패했습니다: ' + err.message);
   }
@@ -3622,6 +3554,7 @@ async function syncDistrictFromFirebase(district = elDistrict.value) {
 
   try {
     const remoteDocs = await window.getDistrictRecordsFromFirebase(district);
+    rememberServerGatherings(district, remoteDocs);
     const remoteRecords = buildLocalRecordsFromRemoteDocs(remoteDocs);
 
     // 긴급 복구 모드:
@@ -3814,6 +3747,7 @@ function initEventListeners() {
   elType.addEventListener('change', handleMeetingTypeChange);
 
   document.getElementById('btn-home').addEventListener('click', showHomePage);
+  document.getElementById('btn-gathering').addEventListener('click', toggleGathering);
 
   document.querySelectorAll('.btn-setup').forEach((btn) => btn.addEventListener('click', openSetup));
   document.getElementById('btn-template-download').addEventListener('click', downloadMemberTemplate);
@@ -3961,12 +3895,83 @@ function initEventListeners() {
   });
 }
 
+// ── 집회 표시(구역장) + 관리자 제외일 ──
+const STORAGE_KEY_GATHERINGS = 'guAttendance_gatherings_v1';
+let gatheringKeys = new Set();
+try {
+  gatheringKeys = new Set(JSON.parse(localStorage.getItem(STORAGE_KEY_GATHERINGS) || '[]'));
+} catch { /* 저장값이 없으면 빈 목록으로 시작합니다. */ }
+const gatheringKey = (district, date, type) => `${district}|${date}|${type}`;
+function saveGatheringKeys() {
+  try { localStorage.setItem(STORAGE_KEY_GATHERINGS, JSON.stringify([...gatheringKeys])); } catch { /* 무시 */ }
+}
+function rememberServerGatherings(district, docs) {
+  [...gatheringKeys].filter((k) => k.startsWith(`${district}|`)).forEach((k) => gatheringKeys.delete(k));
+  (docs || []).forEach((d) => {
+    if (d?.집회 === true && d.날짜 && d.모임) gatheringKeys.add(gatheringKey(district, d.날짜, d.모임));
+  });
+  saveGatheringKeys();
+}
+function updateGatheringButton() {
+  const btn = document.getElementById('btn-gathering');
+  if (!btn) return;
+  const on = gatheringKeys.has(gatheringKey(elDistrict.value, elDate.value, elType.value));
+  btn.classList.toggle('on', on);
+  btn.setAttribute('aria-pressed', String(on));
+  document.getElementById('gathering-label').textContent = on ? '집회로 표시됨' : '집회라 출석 확인이 어려워요';
+  document.getElementById('gathering-sub').textContent = on
+    ? '이 회차는 통계에서 빠져요 · 누르면 해제'
+    : '누르면 이 회차는 통계에서 빠져요';
+}
+async function toggleGathering() {
+  const district = elDistrict.value, date = elDate.value, type = elType.value;
+  const key = gatheringKey(district, date, type);
+  const on = !gatheringKeys.has(key);
+  if (navigator.onLine === false) {
+    alert('인터넷 연결 후 다시 눌러주세요.');
+    return;
+  }
+  const label = `${formatKoreanDate(date)} ${type}`;
+  if (!confirm(on
+    ? `${label}을 집회로 표시할까요?\n이 회차는 평균·참석률 계산에서 빠져요.`
+    : `${label}의 집회 표시를 풀까요?`)) return;
+  try {
+    const hasRecord = Array.isArray(getRecords()?.[date]?.[type]);
+    if (!on && !hasRecord) await deleteAttendance(district, date, type);
+    else await setGathering(district, date, type, on);
+    if (on) gatheringKeys.add(key);
+    else gatheringKeys.delete(key);
+    saveGatheringKeys();
+    updateGatheringButton();
+  } catch (err) {
+    alert('저장하지 못했어요: ' + err.message);
+  }
+}
+let excludedDatesPromise = null;
+function loadExcludedDates() {
+  if (!excludedDatesPromise) {
+    excludedDatesPromise = fetchStatsSettings()
+      .then((snap) => {
+        const list = snap?.exists?.() ? snap.data()?.excluded : [];
+        return new Set((Array.isArray(list) ? list : []).map((x) => String(x?.date || '')));
+      })
+      .catch(() => {
+        excludedDatesPromise = null;
+        return new Set();
+      });
+  }
+  return excludedDatesPromise;
+}
+
 async function loadMonthlyStats(district, month) {
-  const [submissions, monthlyActivity] = await Promise.all([
+  const [submissions, monthlyActivity, excludedDates] = await Promise.all([
     getDistrictMonthRecords(district, month),
     getMonthlyActivity(district, month),
+    loadExcludedDates(),
   ]);
   return calculateMonthlyFormStats({
+    isExcluded: (date, type) => excludedDates.has(date) || gatheringKeys.has(gatheringKey(district, date, type)),
+    rosterTotal: activeRosterCount(district),
     district,
     month,
     submissions,

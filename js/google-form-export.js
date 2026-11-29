@@ -8,7 +8,7 @@ import {
   isValidReportMonth,
   matchGoogleFormItems,
   normalizeGoogleFormUrl,
-} from './google-form-utils.js?v=2026.11.01-form-link-extraction';
+} from './google-form-utils.js?v=2026.11.30-aqua';
 
 const STORAGE_KEY = 'guAttendance_googleForm_v1';
 const READ_ERROR = '설문을 읽지 못했어요. 링크를 확인해 주세요';

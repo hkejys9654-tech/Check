@@ -73,6 +73,18 @@ export async function submitAttendance(submission) {
   );
 }
 
+// 구역장이 '집회라 출석 확인이 어려움'으로 표시한 회차. 통계에서 빠집니다.
+export async function setGathering(district, date, type, on) {
+  const api = await ensureFirebase();
+  await withNetworkTimeout(
+    api.setDoc(
+      api.doc(db, 'submissions', district, 'records', `${date}_${type}`),
+      { 구역: district, 날짜: date, 모임: type, 집회: !!on, 집회표시시간: api.serverTimestamp() },
+      { merge: true },
+    ),
+  );
+}
+
 export async function deleteAttendance(district, date, type) {
   const api = await ensureFirebase();
   await withNetworkTimeout(api.deleteDoc(api.doc(db, 'submissions', district, 'records', `${date}_${type}`)));

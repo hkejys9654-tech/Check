@@ -55,7 +55,7 @@ export function isValidReportMonth(month) {
   return /^\d{4}-(0[1-9]|1[0-2])$/.test(String(month || ''));
 }
 
-export function calculateMonthlyFormStats({ district, month, submissions = [], localRecords = {}, pendingWrites = {}, monthlyActivity = null, roster = [] }) {
+export function calculateMonthlyFormStats({ district, month, submissions = [], localRecords = {}, pendingWrites = {}, monthlyActivity = null, roster = [], isExcluded = () => false, rosterTotal = null }) {
   if (!isValidReportMonth(month)) throw new Error('대상 월을 선택해주세요.');
   const sessions = new Map();
   // 비활성 인원도 과거 출석을 분류할 수 있도록 전체 명단의 ID와 소속 회를 사용합니다.
@@ -102,6 +102,13 @@ export function calculateMonthlyFormStats({ district, month, submissions = [], l
     }
   });
 
+  // 집회·제외일로 표시된 회차는 평균에서 뺍니다.
+  const gatheringKeys = new Set(monthSubmissions.filter((item) => item.집회 === true).map((item) => `${item.날짜}|${item.모임}`));
+  [...sessions.keys()].forEach((key) => {
+    const [date, type] = key.split('|');
+    if (gatheringKeys.has(key) || isExcluded(date, type)) sessions.delete(key);
+  });
+
   const average = (type) => {
     const values = [...sessions.values()].filter((item) => item.type === type);
     return values.length ? Math.ceil(values.reduce((sum, item) => sum + item.count, 0) / values.length) : 0;
@@ -124,7 +131,7 @@ export function calculateMonthlyFormStats({ district, month, submissions = [], l
     sundayByCat: averageByCategory('주일말씀'),
     wednesdayByCat: averageByCategory('수요말씀'),
     gatheringByCat: averageByCategory('구역모임'),
-    total: officialTotal ?? leaderTotal ?? registeredCount(latest),
+    total: optionalNumber(rosterTotal) || (officialTotal ?? leaderTotal ?? registeredCount(latest)),
     evangelism: Array.isArray(monthlyActivity?.전도) ? monthlyActivity.전도.length : 0,
     visits: Array.isArray(monthlyActivity?.심방) ? monthlyActivity.심방.length : 0,
   };
