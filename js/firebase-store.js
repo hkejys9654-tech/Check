@@ -113,13 +113,13 @@ export async function getRoster(district) {
     : { exists: false, members: [], updatedAtMs: 0 };
 }
 
-export async function saveRoster(district, members) {
+export async function saveRoster(district, members, extra = {}) {
   const api = await ensureFirebase();
   const updatedAtMs = Date.now();
   await withNetworkTimeout(
     api.setDoc(
       api.doc(db, 'rosters', district),
-      { members, updatedAtMs, updatedAt: api.serverTimestamp() },
+      { ...extra, members, updatedAtMs, updatedAt: api.serverTimestamp() },
       { merge: true },
     ),
   );
@@ -226,6 +226,7 @@ export async function fetchAdminRosters() {
     exists: true,
     members: Array.isArray(item.data().members) ? item.data().members : [],
     updatedAtMs: Number(item.data().updatedAtMs) || 0,
+    명단버전: item.data().명단버전 || '',
   }));
 }
 

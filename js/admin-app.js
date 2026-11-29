@@ -7,12 +7,13 @@ import {
   fetchLatestSubmission,
   fetchStatsSettings,
   getDoc,
+  saveRoster,
   db,
   serverTimestamp,
   setDoc,
   updateDoc,
 } from './firebase-store.js';
-import { ALL_DISTRICTS, CAT_META, CAT_NAMES, MEETING_TYPES } from './config.js';
+import { ALL_DISTRICTS, CAT_META, CAT_NAMES, MEETING_TYPES, ROSTER_SWITCH } from './config.js';
 import {
   dayOfDateKey,
   datesInMonthByWeekday,
@@ -31,6 +32,7 @@ import {
 } from './stats-utils.js';
 import { escapeHtml as escapeHtmlValue, installAccessibleModals } from './ui-utils.js';
 import { defaultReportMonth, formatByCat, reportOf } from './monthly-report.js';
+import { switchDistrictRoster } from './roster-switch.js';
 const ADMIN_PIN = '0000';
 let pinInput = '',
   pinCallback = null,
@@ -231,6 +233,36 @@ function showLoadWarnings(errors) {
   document.querySelector('main')?.prepend(warning);
 }
 
+// 새 연도 명단 스위치가 켜져 있으면 관리자 화면을 여는 순간 전 구역을 교체합니다.
+async function switchAllRosters(errors) {
+  const failed = [];
+  let switchedCount = 0;
+  for (const district of ALL_DISTRICTS) {
+    try {
+      const result = await switchDistrictRoster({
+        district,
+        remote: allRosters[district],
+        save: (d, members, extra) => saveRoster(d, members, extra),
+        today: localDateKey(),
+      });
+      if (result) {
+        switchedCount += 1;
+        allRosters[district] = {
+          ...allRosters[district],
+          exists: true,
+          members: normalizeRosterMembers(result.members, district),
+          updatedAtMs: result.updatedAtMs,
+          명단버전: ROSTER_SWITCH.version,
+        };
+      }
+    } catch (e) {
+      console.warn('roster switch failed', district, e);
+      failed.push(district);
+    }
+  }
+  if (failed.length) errors.push(`새 명단 교체 실패(${failed.join(', ')})`);
+  if (switchedCount) console.info(`새 명단으로 ${switchedCount}개 구역을 교체했습니다.`);
+}
 async function loadAll(options = {}) {
   const scope = options.scope || currentDataScope();
   const force = options.force === true;
@@ -255,6 +287,7 @@ async function loadAll(options = {}) {
 
   const results = await Promise.allSettled(tasks);
   const errors = [];
+  let rostersLoaded = false;
   results.forEach((result, index) => {
     const label = labels[index];
     if (result.status === 'rejected') {
@@ -281,6 +314,7 @@ async function loadAll(options = {}) {
         };
       });
       allRosters = nextRosters;
+      rostersLoaded = true;
     }
     if (label === '통계 설정') {
       statsExcluded = new Map();
@@ -293,6 +327,7 @@ async function loadAll(options = {}) {
     }
   });
 
+  if (rostersLoaded) await switchAllRosters(errors);
   if (!errors.includes('명단') && !errors.includes('통계 설정')) baseDataLoaded = true;
   rebuildCachedCollections();
   updateMonthOptions(scope);

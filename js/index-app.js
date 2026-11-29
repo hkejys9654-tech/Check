@@ -31,6 +31,7 @@ import { escapeAttribute, escapeHtml as escapeHtmlValue, installAccessibleModals
 import { initGoogleFormExport } from './google-form-export.js?v=2026.11.01-form-link-extraction';
 import { calculateMonthlyFormStats } from './google-form-utils.js?v=2026.11.01-form-link-extraction';
 import { initMonthlyReport, REPORT_FIELD } from './monthly-report.js?v=2026.11.28-monthly-report';
+import { switchDistrictRoster } from './roster-switch.js?v=2026.11.29-roster-2027';
 
 // 기존 앱 함수들의 호출부를 단계적으로 유지하면서 Firebase 초기화는
 // 이 모듈의 import 완료 뒤에만 가능하도록 한곳에서 연결한다.
@@ -299,6 +300,22 @@ async function syncRosterFromFirebase(district = elDistrict.value) {
   if (typeof window.getRosterFromFirebase !== 'function' || navigator.onLine === false) return false;
   try {
     const remote = await window.getRosterFromFirebase(district);
+    // 새 연도 명단 스위치가 켜져 있으면 이 구역 명단을 먼저 교체합니다.
+    try {
+      const switched = await switchDistrictRoster({
+        district,
+        remote: { ...remote, members: normalizeRosterMembers(remote?.members, district) },
+        save: (d, m, extra) => saveRoster(d, m, extra),
+        today: localDateKey(),
+      });
+      if (switched) {
+        remote.exists = true;
+        remote.members = switched.members;
+        remote.updatedAtMs = switched.updatedAtMs;
+      }
+    } catch (switchError) {
+      console.warn('roster switch failed', switchError);
+    }
     const rawMembers = Array.isArray(remote?.members) ? remote.members : [];
     let members = normalizeRosterMembers(rawMembers, district);
 

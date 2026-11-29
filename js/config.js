@@ -61,3 +61,12 @@ export const CAT_META = Object.freeze({
   어머니회: { tdClass: 'td-mom', cardClass: 'cat-mom', icon: 'heart' },
   청년회: { tdClass: 'td-youth', cardClass: 'cat-youth', icon: 'sparkles' },
 });
+
+// 새 연도 명단 교체 스위치입니다. active가 false인 동안에는 아무것도 바뀌지 않습니다.
+// true로 바꿔 올리면 앱을 연 구역(관리자 화면은 전 구역)부터 data/의 새 명단으로 교체합니다.
+export const ROSTER_SWITCH = Object.freeze({
+  version: '2027',
+  active: false,
+  file: './data/roster-2027.json',
+  reason: '2027 명단 개편',
+});
