@@ -30,7 +30,7 @@ import {
   readPendingWrites,
   setPendingWrite,
 } from './sync-queue.js';
-import { escapeAttribute, escapeHtml as escapeHtmlValue, installAccessibleModals } from './ui-utils.js?v=2026.11.30-login';
+import { escapeAttribute, escapeHtml as escapeHtmlValue, installAccessibleModals } from './ui-utils.js?v=2026.11.30-fast';
 import { evangelismKey, mergeList, visitKey } from './merge-utils.js?v=2026.11.30-sync';
 import { initGoogleFormExport } from './google-form-export.js?v=2026.11.30-aqua';
 import { calculateMonthlyFormStats } from './google-form-utils.js?v=2026.11.30-aqua';
@@ -3752,13 +3752,26 @@ function initEventListeners() {
       return;
     }
 
-    localStorage.setItem(STORAGE_KEY_LASTDISTRICT, elDistrict.value);
-    await syncRosterFromFirebase(elDistrict.value);
-    await syncDistrictFromFirebase(elDistrict.value);
-    syncLocalMeetingMismatchesOnOpen();
+    const district = elDistrict.value;
+    localStorage.setItem(STORAGE_KEY_LASTDISTRICT, district);
+    // 기기에 있는 내용을 먼저 바로 보여주고, 최신 내용은 뒤에서 함께 받아옵니다.
     loadWorkingRecord();
     renderAttendanceGrid();
-    await loadMonthlyActivity();
+    elRecordStatusWrap.innerHTML = '<div class="record-status syncing">최신 내용 불러오는 중…</div>';
+    await Promise.all([
+      syncRosterFromFirebase(district),
+      syncDistrictFromFirebase(district),
+      loadMonthlyActivity(),
+    ]);
+    if (elDistrict.value !== district) return; // 그사이 다른 구역을 골랐으면 그쪽을 따릅니다.
+    syncLocalMeetingMismatchesOnOpen();
+    if (!isDirty) {
+      loadWorkingRecord();
+      renderAttendanceGrid();
+    } else {
+      elRecordStatusWrap.innerHTML = '';
+    }
+    renderMonthlyActivitySummary();
     monthlyReport.refresh();
     if (document.getElementById('prayer-section').classList.contains('show')) renderPrayerList();
   });

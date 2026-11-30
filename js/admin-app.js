@@ -31,7 +31,7 @@ import {
   safeRate as calculateRate,
   scheduledMeetingCounts,
 } from './stats-utils.js';
-import { escapeHtml as escapeHtmlValue, installAccessibleModals } from './ui-utils.js?v=2026.11.30-login';
+import { escapeHtml as escapeHtmlValue, installAccessibleModals } from './ui-utils.js?v=2026.11.30-fast';
 import { defaultReportMonth, formatByCat, reportOf } from './monthly-report.js?v=2026.11.30-login';
 import { switchDistrictRoster } from './roster-switch.js';
 const ADMIN_PIN = '0000';

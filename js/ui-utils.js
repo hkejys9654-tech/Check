@@ -35,7 +35,9 @@ export function installAccessibleModals(root = document) {
     new MutationObserver(() => {
       if (modal.classList.contains('show')) {
         lastFocused = document.activeElement;
-        queueMicrotask(() => (box.querySelector(FOCUSABLE) || box).focus());
+        // 입력칸에 자동으로 커서를 두지 않습니다. (아이폰에서 선택 목록이 저절로 열리는 문제 방지)
+        if (!box.hasAttribute('tabindex')) box.setAttribute('tabindex', '-1');
+        queueMicrotask(() => box.focus({ preventScroll: true }));
       } else if (lastFocused instanceof HTMLElement && document.contains(lastFocused)) {
         lastFocused.focus();
       }
