@@ -959,10 +959,11 @@ function renderPool() {
 }
 
 // 편성 창: { action:'move', district, cat } | { action:'later' } | { action:'remove' } | null
-function askPlacement({ name, cat, from = '', allowLater = true }) {
+function askPlacement({ name, cat, from = '', allowLater = true, allowRemove = true, sub = '' }) {
   const modal = document.getElementById('place-modal');
   document.getElementById('place-title').textContent = `${name} 님을 어디로 편성할까요?`;
-  document.getElementById('place-sub').textContent = from ? `지금 ${from}` : '편성 대기 중';
+  document.getElementById('place-sub').textContent = sub || (from ? `지금 ${from}` : '편성 대기 중');
+  document.getElementById('place-remove').hidden = !allowRemove;
   const catSel = document.getElementById('place-cat');
   catSel.value = cat || '은장회';
   const grid = document.getElementById('place-grid');
@@ -1020,10 +1021,27 @@ async function decideRosterRequest(req, approve) {
     if (!approve) {
       await updateRosterDoc(req.district, (members, list) => ({ 변경요청: list.filter((r) => !ids.has(r.id)) }));
     } else if (req.type === 'add') {
+      // 추가 요청도 어느 구역에 넣을지 먼저 묻습니다.
+      const choice = await askPlacement({
+        name: req.name, cat: req.cat, allowRemove: false, sub: `${req.district}에서 추가 요청`,
+      });
+      if (!choice) return;
       await updateRosterDoc(req.district, (members, list) => {
-        addOrRevive(members, req.district, { name: req.name, cat: req.cat });
+        if (choice.action === 'move' && choice.district === req.district) {
+          addOrRevive(members, req.district, { name: req.name, cat: choice.cat });
+        }
         return { 변경요청: list.filter((r) => !ids.has(r.id)) };
       });
+      if (choice.action === 'move' && choice.district !== req.district) {
+        await updateRosterDoc(choice.district, (members) => {
+          addOrRevive(members, choice.district, { name: req.name, cat: choice.cat });
+        });
+      }
+      if (choice.action === 'move') alert(`${req.name} 님을 ${choice.district}에 편성했어요.`);
+      if (choice.action === 'later') {
+        await loadRosterPool();
+        await saveRosterPool([...rosterPool, { id: '', name: req.name, cat: req.cat, from: `${req.district} 추가 요청`, at: new Date().toISOString() }]);
+      }
     } else {
       const current = rosterMembers(req.district).find((m) => (req.memberId && String(m.id) === String(req.memberId)) || normalizeName(m.name) === normalizeName(req.name));
       const choice = await askPlacement({ name: req.name, cat: current?.cat || req.cat, from: req.district });
