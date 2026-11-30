@@ -33,6 +33,7 @@ import {
 } from './stats-utils.js';
 import { escapeHtml as escapeHtmlValue, installAccessibleModals } from './ui-utils.js?v=2026.11.30-fast';
 import { defaultReportMonth, formatByCat, reportOf } from './monthly-report.js?v=2026.11.30-login';
+import { isHangulName } from './user-profile.js?v=2026.11.30-login';
 import { switchDistrictRoster } from './roster-switch.js';
 const ADMIN_PIN = '0000';
 let pinInput = '',
@@ -1055,8 +1056,8 @@ async function decideRosterRequest(req, approve) {
   }
 }
 // 원래 구역에서 빼고(비활성), 고른 곳(다른 구역 / 편성 대기)으로 보냅니다.
-async function moveMember(from, person, choice, clearIds = new Set()) {
-  const reason = choice.action === 'move' ? `${choice.district}으로 이동` : choice.action === 'later' ? '편성 대기' : '구역장 요청';
+async function moveMember(from, person, choice, clearIds = new Set(), removeReason = '구역장 요청') {
+  const reason = choice.action === 'move' ? `${choice.district}으로 이동` : choice.action === 'later' ? '편성 대기' : removeReason;
   if (from) {
     await updateRosterDoc(from, (members, list) => {
       const m = (person.id && members.find((x) => String(x.id) === String(person.id)))
@@ -1147,7 +1148,10 @@ function renderDistrictsPage() {
     wrap.innerHTML = emptyMsg('월을 선택해주세요.');
     return;
   }
+  const gyogu = currentGyogu;
+  const tabs = `<div class="gyogu-tabs">${[1, 2, 3, 4].map((g) => `<button type="button" class="gyogu-tab ${g === gyogu ? 'on' : ''}" data-gyogu="${g}">${g}교구</button>`).join('')}</div>`;
   const body = audit.districtRows
+    .filter((row) => Math.floor(parseInt(row.district, 10) / 10) === gyogu)
     .map((row) => {
       const check = districtCheck(row.district, month);
       const avg = (t) => (row.meets[t]?.avg === null || row.meets[t]?.avg === undefined ? '—' : fmt(row.meets[t].avg));
@@ -1159,11 +1163,95 @@ function renderDistrictsPage() {
       return `<tr class="tap" data-district="${escapeHtml(row.district)}"><td class="left">${escapeHtml(row.district)}</td><td>${avg('주일말씀')}</td><td>${avg('수요말씀')}</td><td>${avg('구역모임')}</td><td>${row.total || '—'}</td><td>${chip}</td></tr>`;
     })
     .join('');
-  wrap.innerHTML = `<table class="t"><thead><tr><th class="left">구역</th><th>주일</th><th>수요</th><th>구역모임</th><th>총원</th><th>상태</th></tr></thead><tbody>${body}</tbody></table><p class="hint">숫자는 평균 출석 인원이에요. 미제출은 이 달에 출석을 한 번도 안 올린 구역이고, 노란 칸은 빠진 회차예요. 구역을 누르면 자세히 볼 수 있어요.</p>`;
+  wrap.innerHTML = `${tabs}<table class="t"><thead><tr><th class="left">구역</th><th>주일</th><th>수요</th><th>구역모임</th><th>총원</th><th>상태</th></tr></thead><tbody>${body}</tbody></table><p class="hint">숫자는 평균 출석 인원이에요. 구역을 누르면 명단과 자세한 내용을 볼 수 있어요.</p>`;
+  wrap.querySelectorAll('[data-gyogu]').forEach((b) => (b.onclick = () => { currentGyogu = Number(b.dataset.gyogu); renderDistrictsPage(); }));
   wrap.querySelectorAll('[data-district]').forEach((tr) =>
     (tr.onclick = () => showPage('district', { district: tr.dataset.district })),
   );
 }
+// ── 구역 상세: 명단 (관리자가 바로 넣고·빼고·옮김) ──
+function rosterCardHtml(district) {
+  const members = rosterMembers(district);
+  const active = members.filter((m) => m.active !== false);
+  const off = members.filter((m) => m.active === false);
+  const groups = CAT_NAMES.map((cat) => {
+    const people = active.filter((m) => (m.cat || '은장회') === cat).sort((a, b) => a.name.localeCompare(b.name, 'ko'));
+    return `<div class="r-group"><div class="r-head"><b>${cat}</b><span>${people.length}명</span><button type="button" class="r-add" data-add-cat="${cat}">+ 추가</button></div>
+      <div class="r-chips">${people.map((m) => `<button type="button" class="r-chip" data-member="${escapeHtml(m.id)}">${escapeHtml(m.name)}</button>`).join('') || '<span class="r-empty">없음</span>'}</div></div>`;
+  }).join('');
+  const offHtml = off.length
+    ? `<details class="r-off"><summary>빠진 사람 ${off.length}명</summary><div class="r-chips">${off
+        .map((m) => `<button type="button" class="r-chip off" data-revive="${escapeHtml(m.id)}">${escapeHtml(m.name)}<small>${escapeHtml(m.reason || '')}</small></button>`)
+        .join('')}</div></details>`
+    : '';
+  return `<div class="card"><div class="card-title">명단 <span class="card-hint">총원 ${active.length}명</span></div>${groups}${offHtml}<p class="hint">이름을 누르면 옮기기·회 바꾸기·빼기를 할 수 있어요.</p></div>`;
+}
+function bindRosterCard(wrap, district) {
+  wrap.querySelectorAll('[data-member]').forEach((b) => (b.onclick = () => openMemberActions(district, b.dataset.member)));
+  wrap.querySelectorAll('[data-add-cat]').forEach((b) => (b.onclick = () => adminAddMember(district, b.dataset.addCat)));
+  wrap.querySelectorAll('[data-revive]').forEach((b) => (b.onclick = () => adminReviveMember(district, b.dataset.revive)));
+}
+async function rosterAction(work) {
+  try {
+    await work();
+    renderDistrictPage(currentDistrict);
+    renderHome();
+  } catch (e) {
+    alert('저장하지 못했어요: ' + e.message);
+  }
+}
+function adminAddMember(district, cat) {
+  const raw = prompt(`${district} ${cat}에 추가할 이름 (한글)`, '');
+  if (raw === null) return;
+  const name = normalizeName(raw);
+  if (!isHangulName(name)) {
+    alert('이름은 한글로만 적어주세요.');
+    return;
+  }
+  if (activeRosterMembers(district).some((m) => normalizeName(m.name) === name)
+    && !confirm(`${name} 님은 이미 ${district}에 있어요. 그래도 추가할까요?`)) return;
+  rosterAction(() => updateRosterDoc(district, (members) => { addOrRevive(members, district, { name, cat }); }));
+}
+function adminReviveMember(district, id) {
+  const m = rosterMembers(district).find((x) => String(x.id) === String(id));
+  if (!m || !confirm(`${m.name} 님을 ${district} 명단에 다시 넣을까요?`)) return;
+  rosterAction(() => updateRosterDoc(district, (members) => {
+    const t = members.find((x) => String(x.id) === String(id));
+    if (t) Object.assign(t, { active: true, leftAt: '', reason: '' });
+  }));
+}
+function openMemberActions(district, id) {
+  const m = rosterMembers(district).find((x) => String(x.id) === String(id));
+  if (!m) return;
+  const modal = document.getElementById('member-modal');
+  document.getElementById('member-title').textContent = `${m.name} 님`;
+  document.getElementById('member-sub').textContent = `${district} · ${m.cat || '은장회'}`;
+  const chips = document.getElementById('member-cats');
+  chips.innerHTML = CAT_NAMES.map((c) => `<button type="button" class="${c === (m.cat || '은장회') ? 'on' : ''}" data-cat="${c}">${c}</button>`).join('');
+  modal.classList.add('show');
+  const close = () => modal.classList.remove('show');
+  chips.querySelectorAll('[data-cat]').forEach((b) => (b.onclick = () => {
+    if (b.dataset.cat === (m.cat || '은장회')) return;
+    close();
+    rosterAction(() => updateRosterDoc(district, (members) => {
+      const t = members.find((x) => String(x.id) === String(id));
+      if (t) t.cat = b.dataset.cat;
+    }));
+  }));
+  document.getElementById('member-move').onclick = async () => {
+    close();
+    const choice = await askPlacement({ name: m.name, cat: m.cat, from: district, allowRemove: false });
+    if (choice) rosterAction(() => moveMember(district, { id: m.id, name: m.name, cat: m.cat }, choice));
+  };
+  document.getElementById('member-remove').onclick = () => {
+    if (!confirm(`${m.name} 님을 ${district} 명단에서 뺄까요?\n예전 출석 기록은 남아요.`)) return;
+    close();
+    rosterAction(() => moveMember(district, { id: m.id, name: m.name, cat: m.cat }, { action: 'remove' }, new Set(), '관리자 정리'));
+  };
+  document.getElementById('member-cancel').onclick = close;
+}
+
+let currentGyogu = 1;
 function renderDistrictPage(district) {
   const wrap = document.getElementById('district-detail');
   if (!district) {
@@ -1201,6 +1289,7 @@ function renderDistrictPage(district) {
     <div class="check-box ${check.problems.length ? 'warn' : 'ok'}">${check.problems.length
       ? `<b>${check.missingAll ? '아직 올린 기록이 없어요' : '이런 게 빠졌어요'}</b><ul>${check.problems.map((t) => `<li>${escapeHtml(t)}</li>`).join('')}</ul>`
       : '<b>빠진 날 없이 잘 올렸어요.</b>'}</div>
+    ${rosterCardHtml(district)}
     <div class="card"><div class="card-title">모임별 <span class="card-hint">${escapeHtml(monthLabelShort(month))}</span></div>
       <table class="t"><thead><tr><th class="left">모임</th><th>회차</th><th>평균</th><th>참석률</th></tr></thead><tbody>${meetBody}</tbody></table></div>
     <div class="card"><div class="card-title">회별 평균</div>
@@ -1211,6 +1300,7 @@ function renderDistrictPage(district) {
     const s = all.find((x) => String(x.id) === tr.dataset.id);
     tr.onclick = () => s && openPinModal(() => openEditModal(s));
   });
+  bindRosterCard(wrap, district);
 }
 
 let reportRows = [];
