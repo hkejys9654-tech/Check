@@ -21,6 +21,7 @@ import {
   formatKoreanDate,
   localDateKey,
   localMonthKey,
+  shiftMonthKey,
   recentMonthKeys,
 } from './date-utils.js';
 import { categoryMembersFromSubmission, legacyMemberId, normalizeName, normalizeRosterMembers } from './data-model.js';
@@ -208,7 +209,7 @@ function rebuildCachedCollections() {
 function currentDataScope() {
   if (currentTab === 'daily') return String(elDate.value || localDateKey()).slice(0, 7);
   if (currentTab === 'personal') return elPersonalMonth.value || localMonthKey();
-  if (currentTab === 'monthly') return elMonth.value || localMonthKey();
+  if (currentTab === 'monthly') return scopeOf(elMonth.value) || localMonthKey();
   return localMonthKey();
 }
 
@@ -366,13 +367,18 @@ function updateMonthOptions(preferred = '') {
   const keepFor = (select) =>
     select.dataset.optionsReady ? select.value : preferred || select.value || localMonthKey();
   fill(elMonth, elMonth.dataset.optionsReady && elMonth.value !== 'all' ? elMonth.value : preferred && preferred !== 'all' ? preferred : localMonthKey(), false);
+  // 맨 위에 연도 전체 보기를 넣습니다.
+  const keepYear = elMonth.dataset.yearPick || '';
+  const years = [...new Set([localMonthKey().slice(0, 4), ...allSubmissions.filter((x) => x.날짜).map((x) => x.날짜.slice(0, 4))])].sort().reverse();
+  elMonth.insertAdjacentHTML('afterbegin', years.map((y) => `<option value="Y${y}">${y}년 전체</option>`).join(''));
+  if (keepYear) elMonth.value = keepYear;
   fill(elPersonalMonth, keepFor(elPersonalMonth));
   if (elSessionRateMonth) fill(elSessionRateMonth, keepFor(elSessionRateMonth));
   elMonthContext.textContent = getMonthLabel(elMonth.value);
 }
 function getMonthFilteredRows() {
   const v = elMonth.value;
-  return allSubmissions.filter((s) => s.날짜 && (v === 'all' || s.날짜.startsWith(v)));
+  return allSubmissions.filter((s) => s.날짜 && (v === 'all' || s.날짜.startsWith(periodPrefix(v))));
 }
 function expectedSubmissionCount(rows, type) {
   return calculateExpectedSubmissionCount({
@@ -419,7 +425,7 @@ function renderActivityBoard() {
   if (!wrap || !badge) return;
   const selected = elMonth.value;
   const rows = (
-    selected === 'all' ? allMonthlyActivities : allMonthlyActivities.filter((x) => x.월 === selected)
+    selected === 'all' ? allMonthlyActivities : allMonthlyActivities.filter((x) => String(x.월 || '').startsWith(periodPrefix(selected)))
   )
     .filter((x) => (Array.isArray(x.전도) && x.전도.length) || (Array.isArray(x.심방) && x.심방.length))
     .sort((a, b) => (b.월 || '').localeCompare(a.월 || '') || (a.구역 || '').localeCompare(b.구역 || 'ko'));
@@ -724,9 +730,19 @@ function fmt(v) {
 function isStatExcluded(s) {
   return statsExcluded.has(s?.날짜) || s?.집회 === true;
 }
+// 위 선택값: '2026-11'(월) 또는 'Y2026'(연도 전체)
+function isYearView(v = elMonth.value) {
+  return String(v || '').startsWith('Y');
+}
+function periodPrefix(v = elMonth.value) {
+  return isYearView(v) ? v.slice(1) : v;
+}
+function scopeOf(v) {
+  return isYearView(v) ? 'all' : v;
+}
 function monthRowsAll() {
-  const v = elMonth.value;
-  return allSubmissions.filter((s) => s.날짜 && s.날짜.startsWith(v));
+  const p = periodPrefix();
+  return allSubmissions.filter((s) => s.날짜 && s.날짜.startsWith(p));
 }
 function monthStatRows() {
   return monthRowsAll().filter((s) => !isStatExcluded(s));
@@ -795,78 +811,89 @@ function renderMonthly() {
 function reportFor(district, month = elMonth.value) {
   return reportOf(getMonthlyActivity(district, month));
 }
+// 주일말씀 평균 출석: 그 기간 주일 날짜마다 전 구역 출석을 더한 뒤, 날짜 수로 나눕니다. (집회·제외일 뺌)
+function sundayAverage(prefix, type = '주일말씀') {
+  const rows = allSubmissions.filter((s) => s.날짜 && s.날짜.startsWith(prefix) && s.모임 === type && !isStatExcluded(s));
+  const dates = new Set(rows.map((s) => s.날짜));
+  if (!dates.size) return null;
+  return rows.reduce((a, s) => a + getSubmissionTotal(s), 0) / dates.size;
+}
+function rosterTotalAll() {
+  return ALL_DISTRICTS.reduce((n, d) => n + activeRosterMembers(d).length, 0);
+}
+function ensurePeriodLoaded(scope) {
+  if (!scope || submissionCache.has(scope) || submissionCache.has('all')) return;
+  fetchAdminSubmissions(scope)
+    .then((rows) => {
+      submissionCache.set(scope, rows);
+      rebuildCachedCollections();
+      renderHome();
+    })
+    .catch(() => {});
+}
 function renderHome() {
-  const month = elMonth.value;
-  const rows = monthRowsAll();
-  const submitted = new Set(rows.map((s) => s.구역)).size;
-  const reports = ALL_DISTRICTS.filter((d) => reportFor(d, month)).length;
-  const excludedDays = [...statsExcluded.keys()].filter((d) => d.startsWith(month)).length;
-  const gatherings = monthGatherings().length;
-  const n = ALL_DISTRICTS.length;
-  document.getElementById('home-kpis').innerHTML = `
-    <button type="button" class="kpi" data-go="districts"><small>출석 제출</small><b>${submitted}<span>/${n}</span></b><em>구역</em></button>
-    <button type="button" class="kpi" data-go="report"><small>월간 보고</small><b>${reports}<span>/${n}</span></b><em>구역</em></button>
-    <button type="button" class="kpi" data-go="exclude"><small>집회·제외</small><b>${excludedDays + gatherings}</b><em>건</em></button>`;
-  document.querySelectorAll('#home-kpis [data-go]').forEach((b) => (b.onclick = () => showPage(b.dataset.go)));
-  const audit = buildStatsAudit(month);
-  const checks = ALL_DISTRICTS.map((d) => districtCheck(d, month));
-  const warn = checks.filter((c) => !c.missingAll && c.problems.length).length;
-  const none = checks.filter((c) => c.missingAll).length;
-  document.getElementById('menu-sub-districts').textContent =
-    `${submitted}개 구역 제출${none ? ` · 미제출 ${none}` : ''}${warn ? ` · 빠진 회차 ${warn}` : ''}`;
-  document.getElementById('menu-sub-report').textContent = `${reports} / ${n} 구역 제출`;
+  const v = elMonth.value;
+  const year = isYearView(v);
+  const prefix = periodPrefix(v);
+  const prevPrefix = year ? String(Number(prefix) - 1) : shiftMonthKey(prefix, -1);
+  if (!year) ensurePeriodLoaded(prevPrefix);
+  const label = year ? `${prefix}년` : `${Number(prefix.slice(5))}월`;
+  const avg = sundayAverage(prefix);
+  const prevAvg = sundayAverage(prevPrefix);
+  const total = rosterTotalAll();
+  let delta = '';
+  if (avg !== null && prevAvg !== null) {
+    const d = Math.round(avg) - Math.round(prevAvg);
+    delta = `<span class="delta">${year ? '작년' : '지난달'}보다 ${d === 0 ? '같음' : `${Math.abs(d)}명 ${d > 0 ? '↑' : '↓'}`}</span>`;
+  }
+  document.getElementById('home-hero').innerHTML = `<small>${label} 주일 평균 출석</small>
+    <div class="big"><b>${avg === null ? '—' : `${Math.round(avg)}명`}</b>${delta}</div>
+    <div class="ratio">${avg !== null && total ? `전체 ${total}명 중 ${Math.round((avg / total) * 100)}%` : '아직 기록이 없어요'}</div>`;
+  const wed = sundayAverage(prefix, '수요말씀');
+  const gat = sundayAverage(prefix, '구역모임');
+  document.getElementById('home-sub').innerHTML = `
+    <div><small>수요 평균</small><b>${wed === null ? '—' : `${Math.round(wed)}명`}</b></div>
+    <div><small>구역모임 평균</small><b>${gat === null ? '—' : `${Math.round(gat)}명`}</b></div>`;
+
+  // 연도: 월별 막대
+  const trend = document.getElementById('home-trend');
+  trend.hidden = !year;
+  if (year) {
+    const vals = Array.from({ length: 12 }, (_, i) => sundayAverage(`${prefix}-${String(i + 1).padStart(2, '0')}`));
+    const max = Math.max(1, ...vals.filter((x) => x !== null));
+    trend.innerHTML = `<div class="card-title">월별 주일 평균</div><div class="trend">${vals
+      .map((x, i) => `<div class="bar ${x === null ? 'empty' : ''}"><b>${x === null ? '' : Math.round(x)}</b><span style="height:${x === null ? 3 : Math.max(6, (x / max) * 92)}%"></span><em>${i + 1}월</em></div>`)
+      .join('')}</div>`;
+  }
+
+  // 월: 챙길 일 (구역 이름으로)
+  const todo = document.getElementById('home-todo');
   const reqCount = allRequests().length;
-  document.getElementById('menu-sub-requests').textContent = reqCount ? `승인 대기 ${reqCount}건` : '대기 없음';
-  document.getElementById('menu-requests').classList.toggle('has-alert', reqCount > 0);
-  const acts = allMonthlyActivities.filter((x) => x.월 === month);
-  const ev = acts.reduce((a, x) => a + (Array.isArray(x.전도) ? x.전도.length : 0), 0);
-  const vi = acts.reduce((a, x) => a + (Array.isArray(x.심방) ? x.심방.length : 0), 0);
-  document.getElementById('menu-sub-activity').textContent = `전도 ${ev}명 · 심방 ${vi}명`;
-  document.getElementById('menu-sub-exclude').textContent =
-    excludedDays + gatherings ? `제외일 ${excludedDays} · 집회 표시 ${gatherings}` : '없음';
+  const reqBadge = document.getElementById('menu-req-count');
+  reqBadge.hidden = !reqCount;
+  reqBadge.textContent = reqCount;
+  const lines = [];
+  const nums = (list) => list.map((d) => d.replace('구역', '')).join(' · ') + '구역';
+  if (!year) {
+    const checks = ALL_DISTRICTS.map((d) => ({ d, c: districtCheck(d, prefix) }));
+    const none = checks.filter((x) => x.c.missingAll).map((x) => x.d);
+    const gaps = checks.filter((x) => !x.c.missingAll && x.c.problems.length).map((x) => x.d);
+    const reported = ALL_DISTRICTS.filter((d) => reportFor(d, prefix));
+    if (none.length) lines.push(['alert-circle', '', `출석 안 올림 · <b>${nums(none)}</b>`, 'districts']);
+    if (gaps.length) lines.push(['calendar-minus', '', `빠진 날 있음 · <b>${nums(gaps)}</b>`, 'districts']);
+    lines.push(['send', 'info', reported.length
+      ? `월간 보고 냄 · <b>${nums(reported)}</b>${reported.length < ALL_DISTRICTS.length ? ` <em>(${ALL_DISTRICTS.length - reported.length}곳 아직)</em>` : ''}`
+      : '월간 보고 · <em>아직 낸 구역이 없어요</em>', 'report']);
+  }
+  if (reqCount) lines.unshift(['user-check', '', `명단 요청 <b>${reqCount}건</b> 기다리는 중`, 'requests']);
+  todo.hidden = !lines.length;
+  todo.innerHTML = lines.length
+    ? `<div class="card-title">챙길 일</div>${lines.map(([icon, cls, html, go]) => `<button type="button" class="todo-line ${cls}" data-go="${go}"><i data-lucide="${icon}"></i><span>${html}</span></button>`).join('')}`
+    : '';
+  todo.querySelectorAll('[data-go]').forEach((b) => (b.onclick = () => showPage(b.dataset.go)));
+  refreshIcons();
 }
 
-const md = (date) => `${Number(date.slice(5, 7))}/${Number(date.slice(8))}`;
-// 구역 하나의 이 달 제출 상태를 쉬운 말로 정리합니다. 오늘 이후 날짜와 제외일은 따지지 않습니다.
-function districtCheck(district, month = elMonth.value) {
-  const today = localDateKey();
-  const rows = monthRowsAll().filter((s) => s.구역 === district);
-  const problems = [];
-  if (!rows.length) {
-    return { missingAll: true, short: '미제출', problems: ['이 달에 출석을 한 번도 올리지 않았어요.'] };
-  }
-  [['주일말씀', 0], ['수요말씀', 3]].forEach(([type, weekday]) => {
-    const due = datesInMonthByWeekday(month, weekday).filter((d) => d <= today && !statsExcluded.has(d));
-    if (!due.length) return;
-    const have = new Set(rows.filter((s) => s.모임 === type).map((s) => s.날짜));
-    const missing = due.filter((d) => !have.has(d));
-    if (missing.length) {
-      problems.push({
-        short: `${SHORT_TYPE[type]} ${due.length - missing.length}/${due.length}회`,
-        text: `${type} ${due.length}번 중 ${due.length - missing.length}번만 올렸어요. 빠진 날: ${missing.map(md).join(', ')}`,
-      });
-    }
-  });
-  const monthOver = month < localMonthKey();
-  if (monthOver && !rows.some((s) => s.모임 === '구역모임')) {
-    problems.push({ short: '구역모임 없음', text: '구역모임 기록이 한 번도 없어요.' });
-  }
-  rows.forEach((s) => {
-    const want = s.모임 === '주일말씀' ? 0 : s.모임 === '수요말씀' ? 3 : null;
-    if (want !== null && dayOfDateKey(s.날짜) !== want) {
-      const wd = ['일', '월', '화', '수', '목', '금', '토'][dayOfDateKey(s.날짜)];
-      problems.push({
-        short: `${md(s.날짜)} 요일 확인`,
-        text: `${md(s.날짜)}(${wd})에 ${s.모임}으로 올렸어요. 날짜나 모임 종류가 맞는지 확인해주세요.`,
-      });
-    }
-  });
-  return {
-    missingAll: false,
-    short: problems.length ? problems[0].short + (problems.length > 1 ? ` 외 ${problems.length - 1}` : '') : '',
-    problems: problems.map((p) => p.text),
-  };
-}
 // ── 명단 변경 요청 승인 ──
 function allRequests() {
   return ALL_DISTRICTS.flatMap((district) =>
@@ -941,7 +968,52 @@ async function decideRosterRequest(district, reqId, approve) {
   }
 }
 
+const md = (date) => `${Number(date.slice(5, 7))}/${Number(date.slice(8))}`;
+// 구역 하나의 이 달 제출 상태를 쉬운 말로 정리합니다. 오늘 이후 날짜와 제외일은 따지지 않습니다.
+function districtCheck(district, month = elMonth.value) {
+  const today = localDateKey();
+  const rows = allSubmissions.filter((s) => s.구역 === district && String(s.날짜 || '').startsWith(month));
+  const problems = [];
+  if (!rows.length) {
+    return { missingAll: true, short: '미제출', problems: ['이 달에 출석을 한 번도 올리지 않았어요.'] };
+  }
+  [['주일말씀', 0], ['수요말씀', 3]].forEach(([type, weekday]) => {
+    const due = datesInMonthByWeekday(month, weekday).filter((d) => d <= today && !statsExcluded.has(d));
+    if (!due.length) return;
+    const have = new Set(rows.filter((s) => s.모임 === type).map((s) => s.날짜));
+    const missing = due.filter((d) => !have.has(d));
+    if (missing.length) {
+      problems.push({
+        short: `${SHORT_TYPE[type]} ${due.length - missing.length}/${due.length}회`,
+        text: `${type} ${due.length}번 중 ${due.length - missing.length}번만 올렸어요. 빠진 날: ${missing.map(md).join(', ')}`,
+      });
+    }
+  });
+  const monthOver = month < localMonthKey();
+  if (monthOver && !rows.some((s) => s.모임 === '구역모임')) {
+    problems.push({ short: '구역모임 없음', text: '구역모임 기록이 한 번도 없어요.' });
+  }
+  rows.forEach((s) => {
+    const want = s.모임 === '주일말씀' ? 0 : s.모임 === '수요말씀' ? 3 : null;
+    if (want !== null && dayOfDateKey(s.날짜) !== want) {
+      const wd = ['일', '월', '화', '수', '목', '금', '토'][dayOfDateKey(s.날짜)];
+      problems.push({
+        short: `${md(s.날짜)} 요일 확인`,
+        text: `${md(s.날짜)}(${wd})에 ${s.모임}으로 올렸어요. 날짜나 모임 종류가 맞는지 확인해주세요.`,
+      });
+    }
+  });
+  return {
+    missingAll: false,
+    short: problems.length ? problems[0].short + (problems.length > 1 ? ` 외 ${problems.length - 1}` : '') : '',
+    problems: problems.map((p) => p.text),
+  };
+}
 function renderDistrictsPage() {
+  if (isYearView()) {
+    document.getElementById('district-list').innerHTML = emptyMsg('위에서 월을 골라주세요.');
+    return;
+  }
   const wrap = document.getElementById('district-list');
   const month = elMonth.value;
   const audit = buildStatsAudit(month);
@@ -1017,6 +1089,10 @@ function renderDistrictPage(district) {
 
 let reportRows = [];
 function renderReportPage() {
+  if (isYearView()) {
+    document.getElementById('report-wrap').innerHTML = emptyMsg('위에서 월을 골라주세요.');
+    return;
+  }
   const month = elMonth.value;
   reportRows = ALL_DISTRICTS.map((district) => ({ district, report: reportFor(district, month) }));
   const wrap = document.getElementById('report-wrap');
@@ -1082,6 +1158,11 @@ function renderMeetingPage() {
 }
 
 function renderExcludePage() {
+  if (isYearView()) {
+    document.getElementById('gathering-list').innerHTML = emptyMsg('위에서 월을 골라주세요.');
+    document.getElementById('stats-date-chips').innerHTML = '';
+    return;
+  }
   const month = elMonth.value;
   const chips = document.getElementById('stats-date-chips');
   const dates = [...new Set([...datesInMonthByWeekday(month, 0), ...datesInMonthByWeekday(month, 3)])].sort();
@@ -1944,7 +2025,7 @@ function initEvents() {
   document.getElementById('export-excel-btn').onclick = exportExcelReport;
   document.getElementById('open-notice-btn').onclick = () => openPinModal(openNoticeModal);
   document.getElementById('refresh-btn-monthly').onclick = () =>
-    loadAll({ scope: elMonth.value, force: true });
+    loadAll({ scope: scopeOf(elMonth.value), force: true });
   document.getElementById('refresh-btn-personal').onclick = () =>
     loadAll({ scope: elPersonalMonth.value, force: true });
   document.getElementById('refresh-btn-roster').onclick = () =>
@@ -1955,7 +2036,8 @@ function initEvents() {
   document.getElementById('roster-import-latest').onclick = () => openPinModal(importLatestRoster);
   document.getElementById('roster-export-btn').onclick = exportRosterExcel;
   elMonth.onchange = async () => {
-    await loadAll({ scope: elMonth.value });
+    elMonth.dataset.yearPick = isYearView() ? elMonth.value : '';
+    await loadAll({ scope: scopeOf(elMonth.value) });
   };
   elDate.onchange = () => loadAll({ scope: String(elDate.value || localDateKey()).slice(0, 7) });
   elType.onchange = renderDaily;
