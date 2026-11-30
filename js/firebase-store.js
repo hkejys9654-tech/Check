@@ -144,9 +144,14 @@ export async function addRosterRequest(district, request) {
   const ref = api.doc(db, 'rosters', district);
   const snapshot = await withNetworkTimeout(api.getDoc(ref));
   const list = snapshot.exists() && Array.isArray(snapshot.data().변경요청) ? snapshot.data().변경요청 : [];
+  // 같은 사람에 대한 같은 요청이 이미 있으면 새로 쌓지 않습니다.
+  const same = (r) => r.type === request.type
+    && String(r.name || '').replace(/\s+/g, ' ').trim() === String(request.name || '').replace(/\s+/g, ' ').trim()
+    && (request.type !== 'add' || r.cat === request.cat);
+  if (list.some(same)) return { list, duplicate: true };
   const next = [...list, request];
   await withNetworkTimeout(api.setDoc(ref, { 변경요청: next }, { merge: true }));
-  return next;
+  return { list: next, duplicate: false };
 }
 
 export async function getMonthlyActivity(district, monthKey) {

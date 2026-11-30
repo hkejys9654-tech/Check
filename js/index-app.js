@@ -22,7 +22,7 @@ import {
   saveRoster,
   setGathering,
   submitAttendance,
-} from './firebase-store.js?v=2026.11.30-login';
+} from './firebase-store.js?v=2026.11.30-place';
 import {
   applyPendingWrites,
   clearPendingWrite,
@@ -4104,7 +4104,7 @@ async function requestRosterChange(type, person) {
     return false;
   }
   try {
-    await addRosterRequest(district, {
+    const result = await addRosterRequest(district, {
       id: `req_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
       type,
       name,
@@ -4113,7 +4113,7 @@ async function requestRosterChange(type, person) {
       by: `${currentUser?.role || ''} ${currentUser?.name || ''}`.trim(),
       at: new Date().toISOString(),
     });
-    alert('요청했어요. 관리자가 확인하면 반영돼요.');
+    alert(result?.duplicate ? '이미 요청했어요. 관리자가 확인하면 반영돼요.' : '요청했어요. 관리자가 확인하면 반영돼요.');
     if (document.getElementById('request-modal').classList.contains('show')) openRequestModal();
     return true;
   } catch (err) {

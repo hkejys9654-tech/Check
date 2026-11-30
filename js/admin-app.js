@@ -12,7 +12,7 @@ import {
   serverTimestamp,
   setDoc,
   updateDoc,
-} from './firebase-store.js?v=2026.11.30-login';
+} from './firebase-store.js?v=2026.11.30-place';
 import { ALL_DISTRICTS, CAT_META, CAT_NAMES, MEETING_TYPES, ROSTER_SWITCH } from './config.js';
 import {
   dayOfDateKey,
@@ -895,10 +895,33 @@ function renderHome() {
 }
 
 // ── 명단 변경 요청 승인 ──
+const reqKey = (r) => `${r.district}|${r.type}|${normalizeName(r.name)}|${r.type === 'add' ? r.cat : ''}`;
 function allRequests() {
-  return ALL_DISTRICTS.flatMap((district) =>
-    (Array.isArray(allRosters[district]?.변경요청) ? allRosters[district].변경요청 : []).map((r) => ({ ...r, district })),
-  ).sort((a, b) => String(a.at || '').localeCompare(String(b.at || '')));
+  // 같은 사람에 대한 같은 요청은 한 줄로 묶습니다.
+  const groups = new Map();
+  ALL_DISTRICTS.forEach((district) => {
+    (Array.isArray(allRosters[district]?.변경요청) ? allRosters[district].변경요청 : []).forEach((r) => {
+      const item = { ...r, district };
+      const key = reqKey(item);
+      if (!groups.has(key)) groups.set(key, { ...item, ids: [] });
+      groups.get(key).ids.push(r.id);
+    });
+  });
+  return [...groups.values()].sort((a, b) => String(a.at || '').localeCompare(String(b.at || '')));
+}
+let rosterPool = [];
+async function loadRosterPool() {
+  try {
+    const snap = await getDoc(doc(db, 'settings', 'rosterPool'));
+    rosterPool = snap.exists() && Array.isArray(snap.data().people) ? snap.data().people : [];
+  } catch (e) {
+    console.warn('pool load failed', e);
+  }
+  return rosterPool;
+}
+async function saveRosterPool(next) {
+  await setDoc(doc(db, 'settings', 'rosterPool'), { people: next, updatedAt: serverTimestamp() }, { merge: true });
+  rosterPool = next;
 }
 function renderRequestsPage() {
   const list = allRequests();
@@ -906,63 +929,148 @@ function renderRequestsPage() {
   badge.textContent = `${list.length}건`;
   badge.className = `badge ${list.length ? 'badge-no' : 'badge-ok'}`;
   const wrap = document.getElementById('requests-list');
-  if (!list.length) {
-    wrap.innerHTML = emptyMsg('대기 중인 요청이 없어요.');
-    return;
-  }
-  wrap.innerHTML = list
-    .map((r) => {
-      const when = r.at ? new Date(r.at).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
-      const kind = r.type === 'add' ? '<span class="chip ok">추가</span>' : '<span class="chip no">빼기</span>';
-      return `<div class="req-item"><div class="req-top">${kind}<b>${escapeHtml(r.district)} · ${escapeHtml(r.name)}</b>${r.cat ? `<span class="card-hint">${escapeHtml(r.cat)}</span>` : ''}</div>
+  wrap.innerHTML = list.length
+    ? list
+        .map((r, i) => {
+          const when = r.at ? new Date(r.at).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
+          const kind = r.type === 'add' ? '<span class="chip ok">추가</span>' : '<span class="chip no">빼기</span>';
+          const dup = r.ids.length > 1 ? `<span class="req-count">${r.ids.length}번 요청</span>` : '';
+          return `<div class="req-item"><div class="req-top">${kind}<b>${escapeHtml(r.district)} · ${escapeHtml(r.name)}</b>${dup}${r.cat ? `<span class="card-hint">${escapeHtml(r.cat)}</span>` : ''}</div>
         <div class="req-meta">${escapeHtml(r.by || '')} ${escapeHtml(when)}</div>
-        <div class="req-actions"><button type="button" class="req-no" data-req="${escapeHtml(r.district)}|${escapeHtml(r.id)}|0">거절</button><button type="button" class="req-ok" data-req="${escapeHtml(r.district)}|${escapeHtml(r.id)}|1">승인</button></div></div>`;
-    })
-    .join('');
-  wrap.querySelectorAll('[data-req]').forEach((b) => {
-    const [district, id, ok] = b.dataset.req.split('|');
-    b.onclick = () => decideRosterRequest(district, id, ok === '1');
+        <div class="req-actions"><button type="button" class="req-no" data-req-i="${i}" data-ok="0">거절</button><button type="button" class="req-ok" data-req-i="${i}" data-ok="1">승인</button></div></div>`;
+        })
+        .join('')
+    : emptyMsg('대기 중인 요청이 없어요.');
+  wrap.querySelectorAll('[data-req-i]').forEach((b) => {
+    b.onclick = () => decideRosterRequest(list[Number(b.dataset.reqI)], b.dataset.ok === '1');
+  });
+  renderPool();
+  loadRosterPool().then(renderPool);
+}
+function renderPool() {
+  const wrap = document.getElementById('pool-list');
+  if (!wrap) return;
+  wrap.innerHTML = rosterPool.length
+    ? rosterPool
+        .map((p, i) => `<button type="button" class="pool-item" data-pool="${i}"><span>${escapeHtml(p.name)}</span><span class="chip">${escapeHtml(p.cat || '')}</span><small>${escapeHtml(p.from || '')}에서 · 눌러서 편성</small></button>`)
+        .join('')
+    : emptyMsg('없어요.');
+  wrap.querySelectorAll('[data-pool]').forEach((b) => (b.onclick = () => placeFromPool(Number(b.dataset.pool))));
+}
+
+// 편성 창: { action:'move', district, cat } | { action:'later' } | { action:'remove' } | null
+function askPlacement({ name, cat, from = '', allowLater = true }) {
+  const modal = document.getElementById('place-modal');
+  document.getElementById('place-title').textContent = `${name} 님을 어디로 편성할까요?`;
+  document.getElementById('place-sub').textContent = from ? `지금 ${from}` : '편성 대기 중';
+  const catSel = document.getElementById('place-cat');
+  catSel.value = cat || '은장회';
+  const grid = document.getElementById('place-grid');
+  grid.innerHTML = ALL_DISTRICTS.map((d) => `<button type="button" data-to="${d}" ${d === from ? 'disabled' : ''}>${d.replace('구역', '')}</button>`).join('');
+  document.getElementById('place-later').hidden = !allowLater;
+  modal.classList.add('show');
+  return new Promise((resolve) => {
+    const done = (v) => {
+      modal.classList.remove('show');
+      resolve(v);
+    };
+    grid.querySelectorAll('[data-to]').forEach((b) => (b.onclick = () => done({ action: 'move', district: b.dataset.to, cat: catSel.value })));
+    document.getElementById('place-later').onclick = () => done({ action: 'later' });
+    document.getElementById('place-remove').onclick = () => {
+      if (confirm(`${name} 님을 어느 구역에도 넣지 않고 명단에서 뺄까요?`)) done({ action: 'remove' });
+    };
+    document.getElementById('place-cancel').onclick = () => done(null);
   });
 }
-async function decideRosterRequest(district, reqId, approve) {
+
+// 구역 명단 하나를 읽어서 고친 뒤 저장합니다.
+async function updateRosterDoc(district, change) {
+  const ref = doc(db, 'rosters', district);
+  const snap = await getDoc(ref);
+  const data = snap.exists() ? snap.data() : {};
+  const members = normalizeRosterMembers(data.members || [], district).map((m) => ({ ...m }));
+  const list = Array.isArray(data.변경요청) ? data.변경요청 : [];
+  const extra = change(members, list) || {};
+  const payload = { members, updatedAtMs: Date.now(), updatedAt: serverTimestamp(), ...extra };
+  await setDoc(ref, payload, { merge: true });
+  allRosters[district] = {
+    ...(allRosters[district] || {}),
+    exists: true,
+    members: normalizeRosterMembers(payload.members, district),
+    updatedAtMs: payload.updatedAtMs,
+    ...(extra.변경요청 ? { 변경요청: extra.변경요청 } : {}),
+  };
+}
+function addOrRevive(members, district, person) {
+  const name = normalizeName(person.name);
+  const old = (person.id && members.find((m) => String(m.id) === String(person.id)))
+    || members.find((m) => normalizeName(m.name) === name && m.active === false);
+  if (old) {
+    Object.assign(old, { name, cat: person.cat, active: true, leftAt: '', reason: '', ...(person.movedFrom ? { movedFrom: person.movedFrom } : {}) });
+    return;
+  }
+  let id = person.id || legacyMemberId(district, person.cat, name);
+  for (let n = 2; members.some((m) => String(m.id) === id); n += 1) id = `${legacyMemberId(district, person.cat, name)}_${n}`;
+  members.push({ id, name, cat: person.cat, active: true, joinedAt: localDateKey(), ...(person.movedFrom ? { movedFrom: person.movedFrom } : {}) });
+}
+async function decideRosterRequest(req, approve) {
+  if (!req) return;
+  const ids = new Set(req.ids);
   try {
-    const ref = doc(db, 'rosters', district);
-    const snap = await getDoc(ref);
-    const data = snap.exists() ? snap.data() : {};
-    const list = Array.isArray(data.변경요청) ? data.변경요청 : [];
-    const req = list.find((r) => r.id === reqId);
-    const rest = list.filter((r) => r.id !== reqId);
-    const payload = { 변경요청: rest };
-    if (req && approve) {
-      const members = normalizeRosterMembers(data.members || [], district).map((m) => ({ ...m }));
-      const name = normalizeName(req.name);
-      if (req.type === 'add') {
-        const old = members.find((m) => normalizeName(m.name) === name && m.cat === req.cat)
-          || members.find((m) => normalizeName(m.name) === name && m.active === false);
-        if (old) Object.assign(old, { active: true, cat: req.cat, leftAt: '', reason: '' });
-        else {
-          let id = legacyMemberId(district, req.cat, name);
-          for (let n = 2; members.some((m) => String(m.id) === id); n += 1) id = `${legacyMemberId(district, req.cat, name)}_${n}`;
-          members.push({ id, name, cat: req.cat, active: true, joinedAt: localDateKey() });
-        }
-      } else {
-        const m = (req.memberId && members.find((x) => String(x.id) === String(req.memberId)))
-          || members.find((x) => normalizeName(x.name) === name && x.active !== false);
-        if (m) Object.assign(m, { active: false, leftAt: localDateKey(), reason: '구역장 요청' });
-      }
-      payload.members = members;
-      payload.updatedAtMs = Date.now();
-      payload.updatedAt = serverTimestamp();
+    if (!approve) {
+      await updateRosterDoc(req.district, (members, list) => ({ 변경요청: list.filter((r) => !ids.has(r.id)) }));
+    } else if (req.type === 'add') {
+      await updateRosterDoc(req.district, (members, list) => {
+        addOrRevive(members, req.district, { name: req.name, cat: req.cat });
+        return { 변경요청: list.filter((r) => !ids.has(r.id)) };
+      });
+    } else {
+      const current = rosterMembers(req.district).find((m) => (req.memberId && String(m.id) === String(req.memberId)) || normalizeName(m.name) === normalizeName(req.name));
+      const choice = await askPlacement({ name: req.name, cat: current?.cat || req.cat, from: req.district });
+      if (!choice) return;
+      await moveMember(req.district, { id: current?.id || req.memberId, name: req.name, cat: current?.cat || req.cat }, choice, ids);
     }
-    await setDoc(ref, payload, { merge: true });
-    allRosters[district] = {
-      ...(allRosters[district] || {}),
-      exists: true,
-      변경요청: rest,
-      ...(payload.members ? { members: normalizeRosterMembers(payload.members, district), updatedAtMs: payload.updatedAtMs } : {}),
-    };
     renderHome();
     renderRequestsPage();
+  } catch (e) {
+    alert('처리하지 못했어요: ' + e.message);
+  }
+}
+// 원래 구역에서 빼고(비활성), 고른 곳(다른 구역 / 편성 대기)으로 보냅니다.
+async function moveMember(from, person, choice, clearIds = new Set()) {
+  const reason = choice.action === 'move' ? `${choice.district}으로 이동` : choice.action === 'later' ? '편성 대기' : '구역장 요청';
+  if (from) {
+    await updateRosterDoc(from, (members, list) => {
+      const m = (person.id && members.find((x) => String(x.id) === String(person.id)))
+        || members.find((x) => normalizeName(x.name) === normalizeName(person.name) && x.active !== false);
+      if (m) Object.assign(m, { active: false, leftAt: localDateKey(), reason });
+      return { 변경요청: list.filter((r) => !clearIds.has(r.id)) };
+    });
+  }
+  if (choice.action === 'move') {
+    await updateRosterDoc(choice.district, (members) => {
+      addOrRevive(members, choice.district, { id: person.id, name: person.name, cat: choice.cat, movedFrom: from || '' });
+    });
+    alert(`${person.name} 님을 ${choice.district}에 편성했어요.`);
+  } else if (choice.action === 'later') {
+    await loadRosterPool();
+    await saveRosterPool([...rosterPool, { id: person.id || '', name: person.name, cat: person.cat, from: from || '', at: new Date().toISOString() }]);
+  }
+}
+async function placeFromPool(index) {
+  const p = rosterPool[index];
+  if (!p) return;
+  const choice = await askPlacement({ name: p.name, cat: p.cat, from: '', allowLater: false });
+  if (!choice) return;
+  try {
+    if (choice.action === 'move') {
+      await updateRosterDoc(choice.district, (members) => {
+        addOrRevive(members, choice.district, { id: p.id, name: p.name, cat: choice.cat, movedFrom: p.from || '' });
+      });
+    }
+    await saveRosterPool(rosterPool.filter((_, i) => i !== index));
+    renderRequestsPage();
+    if (choice.action === 'move') alert(`${p.name} 님을 ${choice.district}에 편성했어요.`);
   } catch (e) {
     alert('처리하지 못했어요: ' + e.message);
   }
