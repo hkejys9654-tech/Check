@@ -42,7 +42,6 @@ import {
   isHangulName,
   readProfile,
   saveProfile,
-  stripNonHangul,
   validateProfile,
 } from './user-profile.js?v=2026.11.30-login';
 
@@ -1325,11 +1324,9 @@ function createNameRow(catKey, name, memberId = '') {
   input.dataset.memberId = memberId;
   if (!name) {
     // 새로 적는 이름은 한글만 받습니다.
+    // 입력 중에는 글자를 지우지 않습니다. (천지인 자판은 조합 중에 임시 글자를 넣기 때문) 저장할 때 검사합니다.
     input.placeholder = '이름 입력 (한글)';
-    input.addEventListener('input', () => {
-      const clean = stripNonHangul(input.value);
-      if (clean !== input.value) input.value = clean;
-    });
+    input.dataset.isNew = '1';
   }
 
   input.addEventListener('keydown', (e) => {
@@ -1740,6 +1737,13 @@ async function handleMemberFileUpload(e) {
 
 async function saveSetup() {
   const newData = { eun: [], bong: [], mom: [], youth: [] };
+  const badNew = Array.from(document.querySelectorAll('.setup-name-input[data-is-new="1"]'))
+    .find((input) => normalizeNameValue(input.value) && !isHangulName(input.value));
+  if (badNew) {
+    alert(`새 이름은 한글로만 적어주세요: ${badNew.value}`);
+    badNew.focus();
+    return;
+  }
 
   CAT_ORDER.forEach((k) => {
     const cat = CATEGORIES[k];
@@ -3794,11 +3798,6 @@ function initEventListeners() {
     btn.addEventListener('click', () => (isAdminUser() ? openSetup() : openRequestModal())),
   );
   document.getElementById('btn-request-add').addEventListener('click', submitAddRequest);
-  const reqName = document.getElementById('request-name');
-  reqName.addEventListener('input', () => {
-    const clean = stripNonHangul(reqName.value);
-    if (clean !== reqName.value) reqName.value = clean;
-  });
   document.getElementById('user-chip').addEventListener('click', () => {
     if (confirm('구역·직분·이름을 다시 입력할까요?')) showLoginModal(currentUser).then(() => location.reload());
   });
@@ -4075,10 +4074,7 @@ function showLoginModal(prefill = null) {
   return new Promise((resolve) => {
     document.querySelectorAll('#login-roles .role-chip').forEach((b) => (b.onclick = () => { role = b.dataset.role; paintRoles(); }));
     districtInput.oninput = () => { districtInput.value = districtInput.value.replace(/[^0-9]/g, ''); };
-    nameInput.oninput = () => {
-      const clean = stripNonHangul(nameInput.value);
-      if (clean !== nameInput.value) nameInput.value = clean;
-    };
+    nameInput.oninput = () => { error.textContent = ''; };
     document.getElementById('btn-login').onclick = () => {
       const { profile, error: message } = validateProfile({ district: districtInput.value, role, name: nameInput.value });
       if (!profile) {
