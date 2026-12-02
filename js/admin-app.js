@@ -337,8 +337,35 @@ async function loadAll(options = {}) {
   renderDaily();
   renderPersonal();
   if (currentTab === 'roster') renderRosterAdmin();
+  lastLoadErrors = errors;
   showLoadWarnings(errors);
   refreshIcons();
+}
+let lastLoadErrors = [];
+let refreshing = false;
+async function refreshNow() {
+  if (refreshing) return;
+  refreshing = true;
+  const btn = document.getElementById('refresh-btn-monthly');
+  const note = document.getElementById('refresh-note');
+  btn.classList.add('busy');
+  btn.querySelector('span').textContent = '불러오는 중…';
+  try {
+    await loadAll({ scope: scopeOf(elMonth.value), force: true });
+    const failed = lastLoadErrors.length;
+    note.textContent = failed
+      ? '일부를 불러오지 못했어요. 다시 눌러주세요.'
+      : `방금 새로고침 · ${new Date().toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' })}`;
+    note.classList.toggle('bad', !!failed);
+  } catch (e) {
+    console.warn('refresh failed', e);
+    note.textContent = '불러오지 못했어요. 인터넷 연결을 확인해주세요.';
+    note.classList.add('bad');
+  } finally {
+    btn.classList.remove('busy');
+    btn.querySelector('span').textContent = '새로고침';
+    refreshing = false;
+  }
 }
 function getMonthLabel(v) {
   if (!v || v === 'all') return '전체 기간 월별 통계';
@@ -2240,8 +2267,15 @@ function initEvents() {
   initNavigation();
   document.getElementById('export-excel-btn').onclick = exportExcelReport;
   document.getElementById('open-notice-btn').onclick = () => openPinModal(openNoticeModal);
-  document.getElementById('refresh-btn-monthly').onclick = () =>
-    loadAll({ scope: scopeOf(elMonth.value), force: true });
+  document.getElementById('refresh-btn-monthly').onclick = () => refreshNow();
+  // 다른 앱에 갔다가 돌아오면 최신 내용을 다시 받아옵니다.
+  let lastAutoRefresh = Date.now();
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible' || Date.now() - lastAutoRefresh < 30000) return;
+    if (document.querySelector('.modal.show')) return;
+    lastAutoRefresh = Date.now();
+    refreshNow();
+  });
   document.getElementById('refresh-btn-personal').onclick = () =>
     loadAll({ scope: elPersonalMonth.value, force: true });
   document.getElementById('refresh-btn-roster').onclick = () =>
