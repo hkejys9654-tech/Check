@@ -219,7 +219,8 @@ export async function buildZonePresentationPpt({ JSZip, template, activityMonth,
 
   // 표지
   const cover = parse(coverXml);
-  replaceParagraphs(cover, 3, { 0: `${activityMonth.slice(0, 4)}년 ${mLabel(activityMonth)}`, 1: '봉사회임원모임' });
+  const presentMonth = shiftMonthKey(activityMonth, 1);
+  replaceParagraphs(cover, 3, { 0: `${presentMonth.slice(0, 4)}년 ${mLabel(presentMonth)}`, 1: '봉사회임원모임' });
   zip.file('ppt/slides/slide1.xml', ser.serializeToString(cover));
 
   // 표지만 남기고 원본 슬라이드를 모두 뺀 뒤, 구역마다 2장씩 새로 붙입니다.
