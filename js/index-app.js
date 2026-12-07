@@ -34,7 +34,7 @@ import { escapeAttribute, escapeHtml as escapeHtmlValue, installAccessibleModals
 import { evangelismKey, mergeList, visitKey } from './merge-utils.js?v=2026.11.30-sync';
 import { initGoogleFormExport } from './google-form-export.js?v=2026.11.30-aqua';
 import { calculateMonthlyFormStats } from './google-form-utils.js?v=2026.11.30-aqua';
-import { initMonthlyReport, REPORT_FIELD } from './monthly-report.js?v=2026.11.30-login';
+import { initMonthlyReport, REPORT_FIELD } from './monthly-report.js?v=2026.12.07-report';
 import { switchDistrictRoster } from './roster-switch.js?v=2026.11.30-open';
 import {
   ADMIN_DISTRICT,

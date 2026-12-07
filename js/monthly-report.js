@@ -114,10 +114,22 @@ export function initMonthlyReport({ root = document, storage = localStorage, get
     badge.classList.toggle('done', !!report);
   };
 
+  // 보여줄 보고 월: 지난달 보고를 이미 냈으면 이번 달, 아니면 10일까지만 지난달.
+  let currentMonth = defaultReportMonth();
+  async function pickMonth(today = new Date()) {
+    const thisMonth = localMonthKey(today);
+    const lastMonth = shiftMonthKey(thisMonth, -1);
+    if (today.getDate() > 10) return { month: thisMonth, report: reportOf(await loadActivity(getDistrict(), thisMonth)) };
+    const lastReport = reportOf(await loadActivity(getDistrict(), lastMonth));
+    if (!lastReport) return { month: lastMonth, report: null };
+    return { month: thisMonth, report: reportOf(await loadActivity(getDistrict(), thisMonth)) };
+  }
   async function refresh() {
-    const month = defaultReportMonth();
+    let month = currentMonth;
     try {
-      renderBadge(reportOf(await loadActivity(getDistrict(), month)), month);
+      const picked = await pickMonth();
+      month = currentMonth = picked.month;
+      renderBadge(picked.report, month);
     } catch {
       btnLabel.textContent = `${monthLabel(month)} 보고 제출`;
       badge.textContent = '확인 불가';
@@ -179,8 +191,11 @@ export function initMonthlyReport({ root = document, storage = localStorage, get
     }
   }
 
+  // 창이 열려 있는 동안 뒤 화면이 같이 움직이지 않게 잠급니다.
+  new MutationObserver(() => root.body.classList.toggle('report-open', modal.classList.contains('show')))
+    .observe(modal, { attributes: true, attributeFilter: ['class'] });
   openBtn.addEventListener('click', () => {
-    monthInput.value = defaultReportMonth();
+    monthInput.value = currentMonth;
     modal.classList.add('show');
     loadPreview();
   });

@@ -2358,6 +2358,22 @@
         .request-chip { padding: 7px 11px; border-radius: 11px; background: #fff; border: 1.5px solid var(--line); font-weight: 850; font-size: .86rem; color: var(--text); }
         .request-chip.pending { background: #fff6e3; border-color: #f2c66d; color: #8a5a00; }
         .pending-box { padding: 10px 12px; border-radius: 13px; background: #fff6e3; border: 1px solid #f3d595; color: #7a5200; font-size: .83rem; font-weight: 800; line-height: 1.6; margin-bottom: 8px; }
+
+        /* 월간 보고 창: 화면을 꽉 채우고 위아래로만 움직이게 */
+        #monthly-report-modal { align-items: stretch; justify-content: stretch; overscroll-behavior: contain; }
+        #monthly-report-modal .modal-content {
+            width: 100%; max-width: none; height: 100%; max-height: none; border-radius: 0;
+            padding: calc(16px + env(safe-area-inset-top)) 18px calc(24px + env(safe-area-inset-bottom));
+            overflow-x: hidden; overflow-y: auto; -webkit-overflow-scrolling: touch;
+            overscroll-behavior: contain; touch-action: pan-y; box-shadow: none;
+            background: #f5fbfb; backdrop-filter: none; -webkit-backdrop-filter: none;
+        }
+        #monthly-report-modal.show .modal-content { animation: sheetUp .25s ease; }
+        @keyframes sheetUp { from { transform: translateY(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+        #monthly-report-modal .modal-header { position: sticky; top: calc(-16px - env(safe-area-inset-top)); z-index: 2; background: #f5fbfb; margin: calc(-16px - env(safe-area-inset-top)) -18px 8px; padding: calc(16px + env(safe-area-inset-top)) 18px 10px; }
+        #monthly-report-modal * { max-width: 100%; }
+        #monthly-report-modal .monthly-report-item dd { min-width: 0; }
+        body.report-open { overflow: hidden; }
     </style>
 </head>
 
@@ -2876,6 +2892,6 @@
 
 <div class="prayer-capture-root" id="prayer-capture-root"></div>
 
-<script type="module" src="./js/index-app.js?v=2026.12.01-ime"></script>
+<script type="module" src="./js/index-app.js?v=2026.12.07-report"></script>
 </body>
 </html>

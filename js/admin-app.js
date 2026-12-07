@@ -32,7 +32,7 @@ import {
   scheduledMeetingCounts,
 } from './stats-utils.js';
 import { escapeHtml as escapeHtmlValue, installAccessibleModals } from './ui-utils.js?v=2026.11.30-fast';
-import { defaultReportMonth, formatByCat, reportOf } from './monthly-report.js?v=2026.11.30-login';
+import { defaultReportMonth, formatByCat, reportOf } from './monthly-report.js?v=2026.12.07-report';
 import { isHangulName } from './user-profile.js?v=2026.11.30-login';
 import { switchDistrictRoster } from './roster-switch.js';
 const ADMIN_PIN = '0000';
