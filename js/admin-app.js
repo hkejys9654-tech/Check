@@ -683,7 +683,7 @@ function buildStatsAudit(monthKey) {
           return;
         }
         const wanted = type === '주일말씀' ? 0 : type === '수요말씀' ? 3 : null;
-        if (wanted !== null && statsDayOf(date) !== wanted) {
+        if (wanted !== null && statsDayOf(date) !== wanted && !s.요일예외) {
           issues.weekday.push({ district, type, date, day: statsDayOf(date) });
           return;
         }
@@ -1149,7 +1149,7 @@ function districtCheck(district, month = elMonth.value) {
   }
   rows.forEach((s) => {
     const want = s.모임 === '주일말씀' ? 0 : s.모임 === '수요말씀' ? 3 : null;
-    if (want !== null && dayOfDateKey(s.날짜) !== want) {
+    if (want !== null && dayOfDateKey(s.날짜) !== want && !s.요일예외) {
       const wd = ['일', '월', '화', '수', '목', '금', '토'][dayOfDateKey(s.날짜)];
       problems.push({
         short: `${md(s.날짜)} 요일 확인`,

@@ -1093,6 +1093,60 @@ function getExpectedMeetingTypeByDate(dateKey) {
   return expectedMeetingTypeForDate(dateKey);
 }
 
+const WEEKDAY_OF_TYPE = { 주일말씀: 0, 수요말씀: 3 };
+const WD_NAMES = ['일', '월', '화', '수', '목', '금', '토'];
+function shiftDateKey(dateKey, days) {
+  const [y, m, d] = dateKey.split('-').map(Number);
+  const dt = new Date(y, m - 1, d + days);
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+}
+function weekdayOf(dateKey) {
+  const [y, m, d] = dateKey.split('-').map(Number);
+  return new Date(y, m - 1, d).getDay();
+}
+function shortDate(dateKey) {
+  return `${Number(dateKey.slice(5, 7))}/${Number(dateKey.slice(8))}(${WD_NAMES[weekdayOf(dateKey)]})`;
+}
+// 가장 가까운 그 요일 (같은 거리면 지난 날짜)
+function nearestWeekday(dateKey, target) {
+  const diff = (weekdayOf(dateKey) - target + 7) % 7; // 며칠 전이 그 요일인지
+  return diff <= 3 ? shiftDateKey(dateKey, -diff) : shiftDateKey(dateKey, 7 - diff);
+}
+// 결과: { action: 'ok' } | { action: 'move', date } | { action: 'keep' } | null(취소)
+function askWeekdayMismatch(dateKey, type) {
+  const target = WEEKDAY_OF_TYPE[type];
+  if (target === undefined || !dateKey || weekdayOf(dateKey) === target) return Promise.resolve({ action: 'ok' });
+  const fixed = nearestWeekday(dateKey, target);
+  let modal = document.getElementById('weekday-modal');
+  if (!modal) {
+    modal = document.createElement('div');
+    modal.className = 'modal';
+    modal.id = 'weekday-modal';
+    modal.dataset.locked = 'true';
+    modal.innerHTML = `<div class="modal-content weekday-box">
+      <div class="weekday-icon">!</div>
+      <h2 id="weekday-title"></h2>
+      <p id="weekday-sub"></p>
+      <button type="button" class="btn-save" id="weekday-move"></button>
+      <button type="button" class="weekday-keep" id="weekday-keep"></button>
+      <button type="button" class="weekday-cancel" id="weekday-cancel">취소</button></div>`;
+    document.body.appendChild(modal);
+  }
+  const dayName = WD_NAMES[target];
+  modal.querySelector('#weekday-title').textContent = `${shortDate(dateKey)}은 ${dayName}요일이 아니에요`;
+  modal.querySelector('#weekday-sub').textContent = `${type}은 보통 ${dayName}요일이에요. 날짜를 확인해주세요.`;
+  modal.querySelector('#weekday-move').textContent = `${shortDate(fixed)}로 바꿔 저장`;
+  modal.querySelector('#weekday-keep').textContent = `${shortDate(dateKey)} 그대로 저장`;
+  modal.classList.add('show');
+  if (window.lucide) window.lucide.createIcons();
+  return new Promise((resolve) => {
+    const done = (v) => { modal.classList.remove('show'); resolve(v); };
+    modal.querySelector('#weekday-move').onclick = () => done({ action: 'move', date: fixed });
+    modal.querySelector('#weekday-keep').onclick = () => done({ action: 'keep' });
+    modal.querySelector('#weekday-cancel').onclick = () => done(null);
+  });
+}
+
 function confirmMeetingDateMismatch(dateKey, selectedType) {
   if (selectedType !== '주일말씀' && selectedType !== '수요말씀') return true;
   const expected = getExpectedMeetingTypeByDate(dateKey);
@@ -1189,11 +1243,21 @@ async function syncMovedRecordToFirebase(date, oldType, newType, namesToMove) {
 
 async function saveCurrentRecord() {
   const district = elDistrict.value;
-  const date = elDate.value;
+  let date = elDate.value;
   const type = elType.value;
   const currentNames = [...workingRecord];
 
-  if (!confirmMeetingDateMismatch(date, type)) return;
+  // 주일·수요말씀인데 요일이 안 맞으면 되묻습니다. (월요일에 일요일 출석을 올리는 실수 방지)
+  const weekdayChoice = await askWeekdayMismatch(date, type);
+  if (!weekdayChoice) return;
+  let keepOddDay = false;
+  if (weekdayChoice.action === 'move') {
+    date = weekdayChoice.date;
+    elDate.value = date;
+    elDate.dispatchEvent(new CustomEvent('weekday-fixed'));
+  } else if (weekdayChoice.action === 'keep') {
+    keepOddDay = true;
+  }
 
   if (currentNames.length === 0) {
     if (!confirm('출석자가 0명입니다. 저장하시겠습니까?\n기존 기록이 있다면 0명으로 덮어쓰기 됩니다.'))
@@ -1223,7 +1287,7 @@ async function saveCurrentRecord() {
   // 현재 저장한 회차만 서버에 반영한다.
   // 과거 모든 회차를 현재 명단으로 다시 올리지 않아,
   // 명단 비활성화가 과거 출석기록의 '전체 명단'을 덮어쓰지 않는다.
-  const syncResult = await syncCurrentRecordToFirebase(date, type, currentNames, !!stillExists);
+  const syncResult = await syncCurrentRecordToFirebase(date, type, currentNames, !!stillExists, elDistrict.value, keepOddDay ? { 요일예외: true } : {});
 
   if (syncResult.serverSaved) {
     markServerSyncedDistrict(district);
@@ -3608,7 +3672,7 @@ async function syncDistrictFromFirebase(district = elDistrict.value) {
   }
 }
 
-async function syncCurrentRecordToFirebase(date, type, record, stillExists, district = elDistrict.value) {
+async function syncCurrentRecordToFirebase(date, type, record, stillExists, district = elDistrict.value, extra = {}) {
   const entry = stillExists
     ? {
         op: 'save',
@@ -3616,7 +3680,7 @@ async function syncCurrentRecordToFirebase(date, type, record, stillExists, dist
         date,
         type,
         record: [...record],
-        payload: buildFirebaseSubmissionPayload({ district, date, type, record }),
+        payload: { ...buildFirebaseSubmissionPayload({ district, date, type, record }), ...extra },
       }
     : { op: 'delete', district, date, type, record: [] };
 
