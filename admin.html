@@ -250,6 +250,17 @@ table.t tr.report-open td{white-space:normal;text-align:left;padding:4px 2px 12p
 .present-cell.done{background:#e8f7f4;border-color:#b7e3d9}
 .present-cell.done b{color:var(--navy)}
 .present-cell.done span{color:#2b8a76}
+.present-cell.fix{background:#fff4e6;border-color:#f6cf9c}
+.present-cell.fix span{color:#d9822b}
+.present-view{font-size:.86rem;line-height:1.6;color:#334}
+.present-view h4{font-size:.88rem;font-weight:950;color:#c0392b;margin:10px 0 4px}
+.present-view h4:first-child{margin-top:0}
+.present-view p{margin:0 0 2px}
+.present-view .pv-note{background:#fff4e6;color:#b4651c;border-radius:10px;padding:8px 10px;font-weight:800;margin-bottom:8px}
+.present-fix{margin:12px 0 4px;display:grid;gap:8px}
+.present-fix[hidden]{display:none}
+.present-fix textarea{height:64px;resize:none;width:100%;border:1.5px solid #e3e8ec;border-radius:11px;padding:9px 11px;font-size:.9rem;font-family:inherit}
+.present-cell{cursor:pointer}
 .tile-badge{margin-left:auto;background:#f0a92e;color:#fff;font-size:.7rem;font-weight:950;padding:2px 7px;border-radius:99px}
 .tile-badge[hidden]{display:none}
 .trend{display:grid;grid-template-columns:repeat(12,1fr);gap:4px;align-items:end;height:120px;margin-top:6px}
@@ -437,6 +448,15 @@ table.t tr.report-open td{white-space:normal;text-align:left;padding:4px 2px 12p
   <div class="place-actions"><button type="button" id="place-later">나중에 정하기</button><button type="button" id="place-remove">명단에서 빼기</button></div>
   <button type="button" class="place-cancel" id="place-cancel">취소</button>
 </div></div>
+<div class="modal" id="present-modal"><div class="modal-box">
+  <h3 id="present-modal-title">구역발표</h3>
+  <div class="present-view" id="present-view"></div>
+  <div class="present-fix" id="present-fix-box" hidden>
+    <textarea id="present-fix-text" rows="2" placeholder="예: 11월 심방 이름 다시 확인해주세요"></textarea>
+    <button type="button" class="btn-edit-save" id="present-fix-send">요청 보내기</button>
+  </div>
+  <div class="modal-btn-row"><button type="button" class="btn-edit-cancel" id="present-close">닫기</button><button type="button" class="btn-edit-delete" id="present-fix-btn">수정 요청</button></div>
+</div></div>
 <div class="modal" id="pin-modal"><div class="modal-box"><h3>🔐 관리자 비밀번호</h3><div class="pin-display"><div class="pin-dot" id="pd0"></div><div class="pin-dot" id="pd1"></div><div class="pin-dot" id="pd2"></div><div class="pin-dot" id="pd3"></div></div><div class="pin-pad"><button class="pin-btn" data-n="1">1</button><button class="pin-btn" data-n="2">2</button><button class="pin-btn" data-n="3">3</button><button class="pin-btn" data-n="4">4</button><button class="pin-btn" data-n="5">5</button><button class="pin-btn" data-n="6">6</button><button class="pin-btn" data-n="7">7</button><button class="pin-btn" data-n="8">8</button><button class="pin-btn" data-n="9">9</button><button class="pin-btn" data-n="0" style="grid-column:2;">0</button><button class="pin-btn del" id="pin-del">⌫</button></div><div class="pin-error" id="pin-error"></div><button class="pin-cancel" id="pin-cancel">취소</button></div></div>
 <div class="modal" id="edit-modal"><div class="modal-box"><h3>✏️ 출석 수정 / 삭제</h3><div class="edit-info" id="edit-info"></div><div class="edit-row"><label>구역</label><select id="edit-district"></select></div><div class="edit-row"><label>날짜</label><input type="date" id="edit-date"></div><div class="edit-row"><label>말씀</label><select id="edit-meeting-type"><option value="주일말씀">주일말씀</option><option value="수요말씀">수요말씀</option><option value="구역모임">구역모임</option></select></div><div class="edit-row"><label style="color:#666;">은장회</label><input type="number" id="edit-eun" min="0" max="99"><span>명</span></div><div class="edit-row"><label style="color:var(--green);">봉사회</label><input type="number" id="edit-bong" min="0" max="99"><span>명</span></div><div class="edit-row"><label style="color:var(--pink);">어머니회</label><input type="number" id="edit-mom" min="0" max="99"><span>명</span></div><div class="edit-row"><label style="color:var(--purple);">청년회</label><input type="number" id="edit-youth" min="0" max="99"><span>명</span></div><div class="edit-total-preview" id="edit-total-preview">합계: <b>0명</b></div><div class="modal-btn-row"><button class="btn-edit-cancel" id="edit-cancel">취소</button><button class="btn-edit-delete" id="edit-delete">🗑️ 삭제</button><button class="btn-edit-save" id="edit-save">💾 저장</button></div></div></div>
 
@@ -458,6 +478,6 @@ table.t tr.report-open td{white-space:normal;text-align:left;padding:4px 2px 12p
   <div class="modal-btn-row"><button class="btn-edit-cancel" id="roster-edit-cancel">취소</button><button class="btn-edit-save" id="roster-edit-save">저장</button></div>
 </div></div>
 <div class="modal" id="notice-modal"><div class="modal-box"><h3>📢 전체 공지 보내기</h3><div class="edit-info">공지 저장 후 담당자들이 index 앱을 열면 한 번씩 팝업으로 보입니다.</div><input type="text" id="notice-title" placeholder="공지 제목" value="공지사항"><textarea id="notice-message" placeholder="공지 내용을 입력하세요"></textarea><label style="display:flex;align-items:center;gap:8px;margin-top:10px;font-size:.85rem;font-weight:850;color:#536c6e;"><input type="checkbox" id="notice-active" checked style="width:18px;height:18px;">공지 활성화</label><div class="notice-preview" id="notice-preview">공지 미리보기</div><div class="notice-actions"><button class="btn-save" id="notice-save">공지 저장</button><button class="btn-save btn-danger" id="notice-stop">공지 중지</button></div><button class="pin-cancel" id="notice-cancel">닫기</button></div></div>
-<script type="module" src="./js/admin-app.js?v=2026.12.07-zone3"></script>
+<script type="module" src="./js/admin-app.js?v=2026.12.07-zone4"></script>
 </body>
 </html>

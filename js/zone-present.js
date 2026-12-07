@@ -61,6 +61,7 @@ export function buildZonePresent({ district, presentMonth, values, author = '', 
     계획: plans,
     작성자: clean(author),
     제출일시: now.toISOString(),
+    수정요청: null, // 다시 내면 관리자 수정 요청을 지웁니다.
   };
 }
 
@@ -103,10 +104,12 @@ export function initZonePresent({ root = document, getDistrict, getAuthor = () =
   let presentMonth = pickPresentMonth();
   let busy = false;
 
-  const paintBadge = (done) => {
+  const paintBadge = (present) => {
+    const fix = !!present?.수정요청;
     label.textContent = `${monthLabel(presentMonth)} 구역발표`;
-    badge.textContent = done ? '제출 완료' : '미제출';
-    badge.classList.toggle('done', !!done);
+    badge.textContent = fix ? '수정 요청' : present ? '제출 완료' : '미제출';
+    badge.classList.toggle('done', !!present && !fix);
+    badge.classList.toggle('fix', fix);
   };
 
   const paintStats = (report) => {
@@ -137,6 +140,8 @@ export function initZonePresent({ root = document, getDistrict, getAuthor = () =
     root.getElementById('zp-plan-title').textContent = `${monthLabel(presentMonth)} 계획사항`;
     root.getElementById('zp-stats-title').textContent = `${monthLabel(act)} 월말보고에서 자동`;
     FIELDS.forEach((k) => (input(k).value = ''));
+    const fixNote = root.getElementById('zp-fix');
+    fixNote.hidden = true;
     submitBtn.disabled = true;
     modal.classList.add('show');
     try {
@@ -147,6 +152,10 @@ export function initZonePresent({ root = document, getDistrict, getAuthor = () =
       const saved = presentOf(activity);
       const values = prefillZonePresent({ saved, previous: presentOf(before), activity });
       FIELDS.forEach((k) => (input(k).value = values[k]));
+      if (saved?.수정요청) {
+        fixNote.textContent = `관리자 수정 요청: ${saved.수정요청.메모 || ''}`;
+        fixNote.hidden = false;
+      }
       paintStats(activity?.월간보고 || null);
       submitBtn.textContent = saved ? '다시 제출' : '제출';
     } catch {
@@ -178,7 +187,7 @@ export function initZonePresent({ root = document, getDistrict, getAuthor = () =
     submitBtn.disabled = true;
     try {
       await save(district, data.활동월, { [ZONE_FIELD]: data });
-      paintBadge(true);
+      paintBadge(data);
       modal.classList.remove('show');
       alert('제출했어요.');
       onSaved();

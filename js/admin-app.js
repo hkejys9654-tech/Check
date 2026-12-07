@@ -36,7 +36,7 @@ import { defaultReportMonth, formatByCat, reportOf } from './monthly-report.js?v
 import { isHangulName } from './user-profile.js?v=2026.11.30-login';
 import { switchDistrictRoster } from './roster-switch.js';
 import { calculateMonthlyFormStats } from './google-form-utils.js';
-import { monthLabel as zoneMonthLabel, presentOf } from './zone-present.js?v=2026.12.07-zone';
+import { monthLabel as zoneMonthLabel, presentOf } from './zone-present.js?v=2026.12.07-zone4';
 import { buildHistory, buildZonePresentationPpt, recordFromStats, tableMonthKeys } from './zone-ppt.js?v=2026.12.07-zone2';
 import { ZONE_BASELINE_STATS } from './zone-baseline.js';
 const ADMIN_PIN = '0000';
@@ -1409,11 +1409,64 @@ function renderPresentPage() {
   badge.textContent = `${done.length} / ${rows.length}`;
   badge.className = `badge ${done.length === rows.length ? 'badge-ok' : 'badge-no'}`;
   wrap.innerHTML = `<div class="present-grid">${rows
-    .map(({ district, present: p }) => `<div class="present-cell${p ? ' done' : ''}"><b>${escapeHtml(district)}</b><span>${p ? escapeHtml(p.작성자 || '제출') : '미제출'}</span></div>`)
+    .map(({ district, present: p }) => {
+      const cls = p ? (p.수정요청 ? ' fix' : ' done') : '';
+      const sub = p ? (p.수정요청 ? '수정 요청' : p.작성자 || '제출') : '미제출';
+      return `<div class="present-cell${cls}" data-present="${escapeHtml(district)}"><b>${escapeHtml(district)}</b><span>${escapeHtml(sub)}</span></div>`;
+    })
     .join('')}</div>`;
+  wrap.querySelectorAll('.present-cell.done, .present-cell.fix').forEach((el) => {
+    el.onclick = () => openPresentModal(el.dataset.present, month);
+  });
   btn.hidden = false;
   btn.disabled = !done.length;
   btn.querySelector('span').textContent = done.length ? `PPT 받기 (${done.length}개 구역)` : 'PPT 받기';
+}
+
+function openPresentModal(district, month) {
+  const p = presentOf(getMonthlyActivity(district, month));
+  if (!p) return;
+  const modal = document.getElementById('present-modal');
+  const line = (k, v) => `<p>${k} : ${escapeHtml(v || '')}</p>`;
+  const plans = (p.계획 || []).map((x) => `<p>- ${escapeHtml(x)}</p>`).join('') || '<p>-</p>';
+  document.getElementById('present-modal-title').textContent = `${district} · ${zoneMonthLabel(shiftMonthKey(month, 1))} 구역발표`;
+  document.getElementById('present-view').innerHTML =
+    (p.수정요청 ? `<div class="pv-note">수정 요청함: ${escapeHtml(p.수정요청.메모 || '')}</div>` : '') +
+    `<h4>■ ${zoneMonthLabel(month)} 활동사항</h4>` +
+    line('1. 구역모임 장소', `${p.구역모임장소 || ''}   - 조모임 장소 : ${p.조모임장소 || ''}`) +
+    line('2. 전도', p.전도) + line('3. 심방', p.심방) + line('4. 기타', p.기타) +
+    `<h4>■ ${zoneMonthLabel(shiftMonthKey(month, 1))} 계획사항</h4>` +
+    line('1. 구역모임 장소', `${p.계획구역모임장소 || ''}   - 조모임 장소 : ${p.계획조모임장소 || ''}`) +
+    '<p>2. 기타 사항</p>' + plans +
+    `<p style="margin-top:8px;color:#8a979c;font-size:.78rem">${escapeHtml(p.작성자 || '')} · ${p.제출일시 ? new Date(p.제출일시).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : ''}</p>`;
+  const box = document.getElementById('present-fix-box');
+  const text = document.getElementById('present-fix-text');
+  box.hidden = true;
+  text.value = '';
+  document.getElementById('present-close').onclick = () => modal.classList.remove('show');
+  document.getElementById('present-fix-btn').onclick = () => {
+    box.hidden = false;
+    text.focus();
+  };
+  document.getElementById('present-fix-send').onclick = async () => {
+    const memo = text.value.replace(/\s+/g, ' ').trim();
+    if (!memo) {
+      text.focus();
+      return;
+    }
+    const 수정요청 = { 메모: memo, 시각: new Date().toISOString() };
+    try {
+      await setDoc(doc(db, 'monthlyActivities', district, 'months', month), { 구역발표: { 수정요청 } }, { merge: true });
+      const row = getMonthlyActivity(district, month);
+      if (row?.구역발표) row.구역발표.수정요청 = 수정요청;
+      modal.classList.remove('show');
+      renderPresentPage();
+      alert(`${district}에 수정 요청을 보냈어요.`);
+    } catch (e) {
+      alert('보내지 못했어요: ' + e.message);
+    }
+  };
+  modal.classList.add('show');
 }
 
 function loadScript(src, globalName) {
