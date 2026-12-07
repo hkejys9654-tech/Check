@@ -1,0 +1,199 @@
+// 구역발표(매월 둘째 주 토요일 봉사회임원모임) 1페이지 내용.
+// 구역장은 글만 적어 제출하고, PPT는 관리자 화면에서 전 구역을 한 파일로 만듭니다.
+// 저장 위치: monthlyActivities/{구역}/months/{활동월} 문서의 `구역발표` 필드.
+import { shiftMonthKey, localMonthKey, localDateKey } from './date-utils.js';
+
+export const ZONE_FIELD = '구역발표';
+export const PLAN_LINES = 3;
+
+export function secondSaturday(monthKey) {
+  const [y, m] = monthKey.split('-').map(Number);
+  const first = new Date(y, m - 1, 1).getDay();
+  const day = 1 + ((6 - first + 7) % 7) + 7;
+  return `${monthKey}-${String(day).padStart(2, '0')}`;
+}
+
+// 이번 달 발표일(둘째 토요일)이 지나면 다음 달 발표를 준비합니다.
+export function pickPresentMonth(today = new Date()) {
+  const month = localMonthKey(today);
+  return localDateKey(today) <= secondSaturday(month) ? month : shiftMonthKey(month, 1);
+}
+
+export const activityMonthOf = (presentMonth) => shiftMonthKey(presentMonth, -1);
+export const monthLabel = (month) => `${Number(String(month).slice(5))}월`;
+
+const clean = (v) => String(v ?? '').replace(/\s+/g, ' ').trim();
+
+export function namesText(list) {
+  const names = (Array.isArray(list) ? list : []).map((x) => clean(x?.이름)).filter(Boolean);
+  return [...new Set(names)].join(', ');
+}
+
+export function planLines(text) {
+  return String(text ?? '')
+    .split('\n')
+    .map((line) => clean(line).replace(/^[-·•]\s*/, ''))
+    .filter(Boolean);
+}
+
+export function presentOf(activity) {
+  const x = activity?.[ZONE_FIELD];
+  return x && typeof x === 'object' ? x : null;
+}
+
+export function buildZonePresent({ district, presentMonth, values, author = '', now = new Date() }) {
+  if (!district) throw new Error('구역을 확인해주세요.');
+  const plans = planLines(values.plan);
+  if (plans.length > PLAN_LINES) throw new Error(`계획은 ${PLAN_LINES}줄까지만 들어가요.`);
+  if (!clean(values.meet)) throw new Error(`${monthLabel(activityMonthOf(presentMonth))} 구역모임 장소를 적어주세요.`);
+  if (!clean(values.pmeet)) throw new Error(`${monthLabel(presentMonth)} 구역모임 장소를 적어주세요.`);
+  return {
+    구역: district,
+    발표월: presentMonth,
+    활동월: activityMonthOf(presentMonth),
+    구역모임장소: clean(values.meet),
+    조모임장소: clean(values.small),
+    전도: clean(values.ev),
+    심방: clean(values.vi),
+    기타: clean(values.etc),
+    계획구역모임장소: clean(values.pmeet),
+    계획조모임장소: clean(values.psmall),
+    계획: plans,
+    작성자: clean(author),
+    제출일시: now.toISOString(),
+  };
+}
+
+// 처음 열 때: 장소는 지난달에 적은 계획에서, 전도·심방은 그달 입력한 명단에서 가져옵니다.
+export function prefillZonePresent({ saved, previous, activity }) {
+  if (saved) {
+    return {
+      meet: saved.구역모임장소 || '',
+      small: saved.조모임장소 || '',
+      ev: saved.전도 || '',
+      vi: saved.심방 || '',
+      etc: saved.기타 || '',
+      pmeet: saved.계획구역모임장소 || '',
+      psmall: saved.계획조모임장소 || '',
+      plan: (saved.계획 || []).join('\n'),
+    };
+  }
+  return {
+    meet: previous?.계획구역모임장소 || '',
+    small: previous?.계획조모임장소 || '',
+    ev: namesText(activity?.전도),
+    vi: namesText(activity?.심방),
+    etc: '',
+    pmeet: previous?.계획구역모임장소 || '',
+    psmall: '',
+    plan: '',
+  };
+}
+
+const FIELDS = ['meet', 'small', 'ev', 'vi', 'etc', 'pmeet', 'psmall', 'plan'];
+
+export function initZonePresent({ root = document, getDistrict, getAuthor = () => '', loadActivity, save, onSaved = () => {} }) {
+  const openBtn = root.getElementById('btn-zone-present');
+  const modal = root.getElementById('zone-present-modal');
+  if (!openBtn || !modal) return { refresh: async () => {} };
+  const label = root.getElementById('zone-present-label');
+  const badge = root.getElementById('zone-present-badge');
+  const submitBtn = root.getElementById('btn-zone-save');
+  const input = (key) => root.getElementById(`zp-${key}`);
+  let presentMonth = pickPresentMonth();
+  let busy = false;
+
+  const paintBadge = (done) => {
+    label.textContent = `${monthLabel(presentMonth)} 구역발표`;
+    badge.textContent = done ? '제출 완료' : '미제출';
+    badge.classList.toggle('done', !!done);
+  };
+
+  const paintStats = (report) => {
+    const box = root.getElementById('zp-stats');
+    const cell = (name, v) => `<div><small>${name}</small><b>${v ?? '—'}</b></div>`;
+    box.innerHTML = report
+      ? cell('주일', report.주일말씀) + cell('수요', report.수요말씀) + cell('구역모임', report.구역모임)
+      : '<p class="zp-empty">월말보고를 내면 자동으로 들어가요.</p>';
+  };
+
+  async function refresh() {
+    presentMonth = pickPresentMonth();
+    label.textContent = `${monthLabel(presentMonth)} 구역발표`;
+    try {
+      const activity = await loadActivity(getDistrict(), activityMonthOf(presentMonth));
+      paintBadge(presentOf(activity));
+    } catch {
+      badge.textContent = '확인 불가';
+      badge.classList.remove('done');
+    }
+  }
+
+  async function open() {
+    const district = getDistrict();
+    const act = activityMonthOf(presentMonth);
+    root.getElementById('zone-present-title').textContent = `${monthLabel(presentMonth)} 구역발표`;
+    root.getElementById('zp-act-title').textContent = `${monthLabel(act)} 활동사항`;
+    root.getElementById('zp-plan-title').textContent = `${monthLabel(presentMonth)} 계획사항`;
+    root.getElementById('zp-stats-title').textContent = `${monthLabel(act)} 월말보고에서 자동`;
+    FIELDS.forEach((k) => (input(k).value = ''));
+    submitBtn.disabled = true;
+    modal.classList.add('show');
+    try {
+      const [activity, before] = await Promise.all([
+        loadActivity(district, act),
+        loadActivity(district, shiftMonthKey(act, -1)),
+      ]);
+      const saved = presentOf(activity);
+      const values = prefillZonePresent({ saved, previous: presentOf(before), activity });
+      FIELDS.forEach((k) => (input(k).value = values[k]));
+      paintStats(activity?.월간보고 || null);
+      submitBtn.textContent = saved ? '다시 제출' : '제출';
+    } catch {
+      paintStats(null);
+    }
+    submitBtn.disabled = false;
+  }
+
+  async function submit() {
+    if (busy) return;
+    if (navigator.onLine === false) {
+      alert('인터넷 연결 후 다시 눌러주세요.');
+      return;
+    }
+    const district = getDistrict();
+    let data;
+    try {
+      data = buildZonePresent({
+        district,
+        presentMonth,
+        author: getAuthor(),
+        values: Object.fromEntries(FIELDS.map((k) => [k, input(k).value])),
+      });
+    } catch (err) {
+      alert(err.message);
+      return;
+    }
+    busy = true;
+    submitBtn.disabled = true;
+    try {
+      await save(district, data.활동월, { [ZONE_FIELD]: data });
+      paintBadge(true);
+      modal.classList.remove('show');
+      alert('제출했어요.');
+      onSaved();
+    } catch (err) {
+      alert('제출하지 못했어요: ' + err.message);
+    } finally {
+      busy = false;
+      submitBtn.disabled = false;
+    }
+  }
+
+  new MutationObserver(() => root.body.classList.toggle('report-open', modal.classList.contains('show')))
+    .observe(modal, { attributes: true, attributeFilter: ['class'] });
+  openBtn.addEventListener('click', open);
+  submitBtn.addEventListener('click', submit);
+  refresh();
+  return { refresh };
+}

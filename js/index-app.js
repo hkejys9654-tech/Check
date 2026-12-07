@@ -34,7 +34,8 @@ import { escapeAttribute, escapeHtml as escapeHtmlValue, installAccessibleModals
 import { evangelismKey, mergeList, visitKey } from './merge-utils.js?v=2026.11.30-sync';
 import { initGoogleFormExport } from './google-form-export.js?v=2026.11.30-aqua';
 import { calculateMonthlyFormStats } from './google-form-utils.js?v=2026.11.30-aqua';
-import { initMonthlyReport, REPORT_FIELD } from './monthly-report.js?v=2026.12.07-report';
+import { initMonthlyReport, REPORT_FIELD } from './monthly-report.js?v=2026.12.07-zone';
+import { initZonePresent } from './zone-present.js?v=2026.12.07-zone';
 import { switchDistrictRoster } from './roster-switch.js?v=2026.11.30-open';
 import {
   ADMIN_DISTRICT,
@@ -3841,6 +3842,7 @@ function initEventListeners() {
     }
     renderMonthlyActivitySummary();
     monthlyReport.refresh();
+    zonePresent.refresh();
     if (document.getElementById('prayer-section').classList.contains('show')) renderPrayerList();
   });
 
@@ -4015,6 +4017,7 @@ function initEventListeners() {
     }
     await loadMonthlyActivity();
     monthlyReport.refresh();
+    zonePresent.refresh();
   });
 
   window.addEventListener('online', async () => {
@@ -4115,6 +4118,7 @@ async function loadMonthlyStats(district, month) {
 }
 
 let monthlyReport = { refresh: async () => {} };
+let zonePresent = { refresh: async () => {} };
 
 // ── 접속자(구역·직분·이름) ──
 let currentUser = null;
@@ -4279,6 +4283,12 @@ async function init() {
       await saveMonthlyActivityRemote(district, month, { [REPORT_FIELD]: report });
       if (month === getSelectedMonthKey()) await loadMonthlyActivity();
     },
+  });
+  zonePresent = initZonePresent({
+    getDistrict: () => elDistrict.value,
+    getAuthor: () => currentUser?.name || '',
+    loadActivity: (district, month) => getMonthlyActivity(district, month),
+    save: (district, month, data) => saveMonthlyActivityRemote(district, month, data),
   });
   initEventListeners();
   installAccessibleModals();

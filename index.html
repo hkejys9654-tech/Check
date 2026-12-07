@@ -2382,6 +2382,30 @@
         .weekday-box p { font-size: .86rem; color: var(--muted); font-weight: 750; margin: 6px 0 16px; }
         .weekday-keep { width: 100%; margin-top: 8px; height: 48px; border-radius: 13px; background: #fff; border: 1.5px solid var(--line); font-weight: 900; font-size: .95rem; color: var(--navy); }
         .weekday-cancel { width: 100%; margin-top: 6px; height: 40px; background: none; color: var(--muted); font-weight: 850; font-size: .86rem; }
+
+        .report-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+        .report-row .monthly-report-btn { margin-top: 0; flex-wrap: wrap; row-gap: 2px; padding: 8px 6px; }
+        .monthly-report-btn.zone-btn { background: #eef4ff; border-color: #b9cdf5; color: #2a4a8a; }
+        #monthly-report-modal, #zone-present-modal { align-items: stretch; justify-content: stretch; overscroll-behavior: contain; }
+        #zone-present-modal .modal-content {
+            width: 100%; max-width: none; height: 100%; max-height: none; border-radius: 0;
+            padding: calc(16px + env(safe-area-inset-top)) 18px calc(24px + env(safe-area-inset-bottom));
+            overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; box-shadow: none;
+            background: #f5fbfb; backdrop-filter: none; -webkit-backdrop-filter: none;
+        }
+        .zp-card { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 14px; margin-bottom: 12px; }
+        .zp-card h3 { font-size: 1rem; font-weight: 950; color: var(--navy); margin-bottom: 8px; }
+        .zp-card h3 small, .zp-card label small { font-size: .74rem; color: var(--muted); font-weight: 750; margin-left: 4px; }
+        .zp-card label { display: block; font-size: .8rem; font-weight: 850; color: #4d6a6e; margin-top: 8px; }
+        .zp-card input, .zp-card textarea { display: block; width: 100%; margin-top: 5px; padding: 10px 12px; border: 1.5px solid var(--line); border-radius: 11px; font-size: .95rem; font-family: inherit; background: #fff; }
+        .zp-two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+        .zp-two label { margin-top: 0; }
+        .zp-auto { background: #f2f9f9; }
+        .zp-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+        .zp-stats div { background: #fff; border-radius: 10px; padding: 8px 4px; text-align: center; }
+        .zp-stats small { display: block; font-size: .7rem; color: var(--muted); font-weight: 800; }
+        .zp-stats b { font-size: 1.05rem; color: var(--navy); font-weight: 950; }
+        .zp-stats .zp-empty { grid-column: 1 / -1; font-size: .82rem; color: var(--muted); font-weight: 750; }
     </style>
 </head>
 
@@ -2433,11 +2457,18 @@
         </div>
         <div class="monthly-activity-note" id="monthly-activity-note">선택한 날짜의 월 기준으로 기록합니다.</div>
         <button class="monthly-activity-edit" id="btn-monthly-activity" type="button">전도 · 심방 입력</button>
-        <button class="monthly-report-btn" id="btn-monthly-report" type="button">
-            <i data-lucide="send"></i>
-            <span id="monthly-report-label">월간 보고 제출</span>
-            <span class="monthly-report-badge" id="monthly-report-badge">확인 중</span>
-        </button>
+        <div class="report-row">
+            <button class="monthly-report-btn" id="btn-monthly-report" type="button">
+                <i data-lucide="send"></i>
+                <span id="monthly-report-label">월말보고</span>
+                <span class="monthly-report-badge" id="monthly-report-badge">확인 중</span>
+            </button>
+            <button class="monthly-report-btn zone-btn" id="btn-zone-present" type="button">
+                <i data-lucide="presentation"></i>
+                <span id="zone-present-label">구역발표</span>
+                <span class="monthly-report-badge" id="zone-present-badge">미작성</span>
+            </button>
+        </div>
     </section>
 
 
@@ -2608,6 +2639,38 @@
         </div>
         <div class="login-label" style="margin-top:16px;">현재 구역원 · 누르면 빼기 요청</div>
         <div id="request-members"></div>
+    </div>
+</div>
+
+<div class="modal" id="zone-present-modal">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h2 id="zone-present-title">12월 구역발표</h2>
+            <button class="close-modal" type="button">&times;</button>
+        </div>
+        <section class="zp-card">
+            <h3 id="zp-act-title">11월 활동사항</h3>
+            <div class="zp-two">
+                <label>구역모임 장소<input id="zp-meet" type="text" placeholder="예: 교회당"></label>
+                <label>조모임 장소<input id="zp-small" type="text" placeholder="예: 리브가s 가정"></label>
+            </div>
+            <label>전도<input id="zp-ev" type="text"></label>
+            <label>심방<input id="zp-vi" type="text"></label>
+            <label>기타<input id="zp-etc" type="text" placeholder="없으면 비워두세요"></label>
+        </section>
+        <section class="zp-card">
+            <h3 id="zp-plan-title">12월 계획사항</h3>
+            <div class="zp-two">
+                <label>구역모임 장소<input id="zp-pmeet" type="text"></label>
+                <label>조모임 장소<input id="zp-psmall" type="text"></label>
+            </div>
+            <label>기타 계획 <small>한 줄에 하나씩, 3줄까지</small><textarea id="zp-plan" rows="4"></textarea></label>
+        </section>
+        <section class="zp-card zp-auto">
+            <h3>통계 <small id="zp-stats-title">11월 월말보고에서 자동</small></h3>
+            <div class="zp-stats" id="zp-stats"></div>
+        </section>
+        <button class="btn-save" id="btn-zone-save" type="button">제출</button>
     </div>
 </div>
 
@@ -2900,6 +2963,6 @@
 
 <div class="prayer-capture-root" id="prayer-capture-root"></div>
 
-<script type="module" src="./js/index-app.js?v=2026.12.07-weekday"></script>
+<script type="module" src="./js/index-app.js?v=2026.12.07-zone"></script>
 </body>
 </html>

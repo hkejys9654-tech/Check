@@ -35,6 +35,10 @@ import { escapeHtml as escapeHtmlValue, installAccessibleModals } from './ui-uti
 import { defaultReportMonth, formatByCat, reportOf } from './monthly-report.js?v=2026.12.07-report';
 import { isHangulName } from './user-profile.js?v=2026.11.30-login';
 import { switchDistrictRoster } from './roster-switch.js';
+import { calculateMonthlyFormStats } from './google-form-utils.js';
+import { monthLabel as zoneMonthLabel, presentOf } from './zone-present.js?v=2026.12.07-zone';
+import { buildHistory, buildZonePresentationPpt, recordFromStats, tableMonthKeys } from './zone-ppt.js?v=2026.12.07-zone';
+import { ZONE_BASELINE_STATS } from './zone-baseline.js';
 const ADMIN_PIN = '0000';
 let pinInput = '',
   pinCallback = null,
@@ -737,14 +741,15 @@ const PAGE_TITLES = {
   requests: '명단 변경 요청',
   districts: '구역별 현황',
   district: '구역 상세',
-  report: '월간 보고',
+  report: '월말보고',
   meeting: '모임별 통계',
   activity: '전도 · 심방',
   exclude: '집회 · 제외일',
   daily: '일자별 제출',
+  present: '구역발표',
 };
 const PAGE_DEPTH = { home: 0, district: 2 };
-const MONTH_PAGES = new Set(['home', 'districts', 'district', 'report', 'meeting', 'activity', 'exclude']);
+const MONTH_PAGES = new Set(['home', 'districts', 'district', 'report', 'present', 'meeting', 'activity', 'exclude']);
 let currentPage = 'home';
 let currentDistrict = '';
 const SHORT_TYPE = { 주일말씀: '주일', 수요말씀: '수요', 구역모임: '구역모임' };
@@ -824,6 +829,7 @@ function renderCurrentPage() {
   else if (currentPage === 'districts') renderDistrictsPage();
   else if (currentPage === 'district') renderDistrictPage(currentDistrict);
   else if (currentPage === 'report') renderReportPage();
+  else if (currentPage === 'present') renderPresentPage();
   else if (currentPage === 'meeting') renderMeetingPage();
   else if (currentPage === 'activity') renderActivityBoard();
   else if (currentPage === 'exclude') renderExcludePage();
@@ -1372,6 +1378,111 @@ function renderReportPage() {
     };
   });
 }
+// ── 구역발표: 위에서 고른 달 = 활동월, 발표는 다음 달 ──
+function renderPresentPage() {
+  const wrap = document.getElementById('present-wrap');
+  const badge = document.getElementById('present-badge');
+  const btn = document.getElementById('present-ppt-btn');
+  if (isYearView()) {
+    wrap.innerHTML = emptyMsg('위에서 월을 골라주세요.');
+    btn.hidden = true;
+    return;
+  }
+  const month = elMonth.value;
+  const rows = ALL_DISTRICTS.map((district) => ({ district, present: presentOf(getMonthlyActivity(district, month)) }));
+  const done = rows.filter((r) => r.present);
+  document.getElementById('present-title').textContent = `${zoneMonthLabel(shiftMonthKey(month, 1))} 구역발표`;
+  badge.textContent = `${done.length} / ${rows.length}`;
+  badge.className = `badge ${done.length === rows.length ? 'badge-ok' : 'badge-no'}`;
+  wrap.innerHTML = `<div class="present-grid">${rows
+    .map(({ district, present: p }) => `<div class="present-cell${p ? ' done' : ''}"><b>${escapeHtml(district)}</b><span>${p ? escapeHtml(p.작성자 || '제출') : '미제출'}</span></div>`)
+    .join('')}</div>`;
+  btn.hidden = false;
+  btn.disabled = !done.length;
+  btn.querySelector('span').textContent = done.length ? `PPT 받기 (${done.length}개 구역)` : 'PPT 받기';
+}
+
+function loadScript(src, globalName) {
+  if (window[globalName]) return Promise.resolve(window[globalName]);
+  return new Promise((resolve, reject) => {
+    const el = document.createElement('script');
+    el.src = src;
+    el.onload = () => (window[globalName] ? resolve(window[globalName]) : reject(new Error('불러오기 실패')));
+    el.onerror = () => reject(new Error('불러오기 실패'));
+    document.head.appendChild(el);
+  });
+}
+
+async function downloadPresentPpt() {
+  const btn = document.getElementById('present-ppt-btn');
+  const label = btn.querySelector('span');
+  const before = label.textContent;
+  const month = elMonth.value;
+  btn.disabled = true;
+  label.textContent = 'PPT 만드는 중...';
+  try {
+    const [JSZip, template, activities] = await Promise.all([
+      loadScript('./vendor/jszip.min.js', 'JSZip'),
+      fetch('./assets/zone-template.pptx', { cache: 'no-cache' }).then((r) => {
+        if (!r.ok) throw new Error('PPT 서식을 불러오지 못했어요.');
+        return r.arrayBuffer();
+      }),
+      fetchAdminMonthlyActivities('all'),
+    ]);
+    const activityOf = (d, key) => activities.find((x) => x.구역 === d && x.월 === key) || null;
+    // 통계표에 비는 달은 그 달 출석 기록으로 계산합니다. (필요한 달만 받아옴)
+    const subsByMonth = new Map();
+    const needMonths = tableMonthKeys(month).filter((key) => key <= month);
+    await Promise.all(
+      needMonths.map(async (key) => {
+        const cached = submissionCache.get(key);
+        subsByMonth.set(key, cached || (await fetchAdminSubmissions(key).catch(() => [])));
+      }),
+    );
+    const zones = ALL_DISTRICTS.map((district) => {
+      const present = presentOf(activityOf(district, month));
+      if (!present) return null;
+      const roster = rosterMembers(district);
+      const history = buildHistory({
+        activityMonth: month,
+        reportOf: (key) => reportOf(activityOf(district, key)),
+        baseline: ZONE_BASELINE_STATS[district],
+        computed: (key) => {
+          const rows = (subsByMonth.get(key) || []).filter((r) => (r.구역 || r._pathDistrict) === district && String(r.날짜 || '').startsWith(key));
+          if (!rows.length) return null;
+          const stats = calculateMonthlyFormStats({
+            district,
+            month: key,
+            submissions: rows.map((r) => ({ ...r, 구역: district })),
+            roster,
+            rosterTotal: activeRosterMembers(district).length,
+            monthlyActivity: activityOf(district, key),
+            isExcluded: (date) => statsExcluded.has(date),
+          });
+          return recordFromStats(stats, activityOf(district, key));
+        },
+      });
+      return { zoneName: district, present, totalMembers: activeRosterMembers(district).length, history };
+    }).filter(Boolean);
+    const blob = await buildZonePresentationPpt({ JSZip, template, activityMonth: month, zones });
+    const present = shiftMonthKey(month, 1);
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${present.slice(0, 4)}년 ${zoneMonthLabel(present)} 구역발표.pptx`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+  } catch (e) {
+    console.warn('present ppt failed', e);
+    alert('PPT를 만들지 못했어요: ' + e.message);
+  } finally {
+    btn.disabled = false;
+    label.textContent = before;
+  }
+}
+
 function reportTotals(rows) {
   const keys = ['주일말씀', '수요말씀', '구역모임', '총원', '전도', '심방'];
   return Object.fromEntries(keys.map((k) => [k, rows.reduce((n, r) => n + (Number(r.report?.[k]) || 0), 0)]));
@@ -2264,6 +2375,7 @@ async function exportReportExcel() {
 }
 function initEvents() {
   document.getElementById('report-export-btn').onclick = exportReportExcel;
+  document.getElementById('present-ppt-btn').onclick = downloadPresentPpt;
   initNavigation();
   document.getElementById('export-excel-btn').onclick = exportExcelReport;
   document.getElementById('open-notice-btn').onclick = () => openPinModal(openNoticeModal);

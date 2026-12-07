@@ -243,6 +243,13 @@ table.t tr.report-open td{white-space:normal;text-align:left;padding:4px 2px 12p
 .menu-tile{position:relative;display:flex;align-items:center;gap:9px;padding:13px 12px;border-radius:15px;background:rgba(255,255,255,.76);border:1px solid rgba(255,255,255,.8);box-shadow:0 4px 12px rgba(var(--primary-rgb),.08);font-weight:900;font-size:.88rem;color:var(--navy);text-align:left}
 .menu-tile i{width:19px;height:19px;color:var(--primary-dark)}
 .menu-tile:active{transform:scale(.98)}
+.present-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:12px}
+.present-cell{border-radius:11px;padding:8px 4px;text-align:center;background:#f3f5f7;border:1px solid #e3e8ec}
+.present-cell b{display:block;font-size:.86rem;font-weight:900;color:#8a979c}
+.present-cell span{display:block;font-size:.7rem;font-weight:800;color:#a3adb1;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.present-cell.done{background:#e8f7f4;border-color:#b7e3d9}
+.present-cell.done b{color:var(--navy)}
+.present-cell.done span{color:#2b8a76}
 .tile-badge{margin-left:auto;background:#f0a92e;color:#fff;font-size:.7rem;font-weight:950;padding:2px 7px;border-radius:99px}
 .tile-badge[hidden]{display:none}
 .trend{display:grid;grid-template-columns:repeat(12,1fr);gap:4px;align-items:end;height:120px;margin-top:6px}
@@ -306,7 +313,8 @@ table.t tr.report-open td{white-space:normal;text-align:left;padding:4px 2px 12p
     <div class="card todo-card" id="home-todo" hidden></div>
     <div class="menu-grid">
       <button class="menu-tile" type="button" data-go="districts"><i data-lucide="map-pinned"></i>구역별 현황</button>
-      <button class="menu-tile" type="button" data-go="report"><i data-lucide="send"></i>월간 보고</button>
+      <button class="menu-tile" type="button" data-go="report"><i data-lucide="send"></i>월말보고</button>
+      <button class="menu-tile" type="button" data-go="present"><i data-lucide="presentation"></i>구역발표</button>
       <button class="menu-tile" type="button" data-go="meeting"><i data-lucide="bar-chart-3"></i>모임별 통계</button>
       <button class="menu-tile" type="button" data-go="activity"><i data-lucide="heart-handshake"></i>전도 · 심방</button>
       <button class="menu-tile" type="button" data-go="exclude"><i data-lucide="calendar-x"></i>집회 · 제외일</button>
@@ -332,9 +340,17 @@ table.t tr.report-open td{white-space:normal;text-align:left;padding:4px 2px 12p
 
   <section class="page" id="page-report">
     <div class="card">
-      <div class="card-title">구역별 월간 보고 <span id="report-badge" class="badge badge-no">0 / 20</span></div>
+      <div class="card-title">구역별 월말보고 <span id="report-badge" class="badge badge-no">0 / 20</span></div>
       <div id="report-wrap"><div class="loading">불러오는 중...</div></div>
       <button class="soft-btn" id="report-export-btn" type="button"><i data-lucide="file-spreadsheet"></i>엑셀로 받기</button>
+    </div>
+  </section>
+
+  <section class="page" id="page-present">
+    <div class="card">
+      <div class="card-title"><span id="present-title">구역발표</span> <span id="present-badge" class="badge badge-no">0 / 20</span></div>
+      <div id="present-wrap"><div class="loading">불러오는 중...</div></div>
+      <button class="soft-btn" id="present-ppt-btn" type="button"><i data-lucide="download"></i><span>PPT 받기</span></button>
     </div>
   </section>
 
@@ -442,6 +458,6 @@ table.t tr.report-open td{white-space:normal;text-align:left;padding:4px 2px 12p
   <div class="modal-btn-row"><button class="btn-edit-cancel" id="roster-edit-cancel">취소</button><button class="btn-edit-save" id="roster-edit-save">저장</button></div>
 </div></div>
 <div class="modal" id="notice-modal"><div class="modal-box"><h3>📢 전체 공지 보내기</h3><div class="edit-info">공지 저장 후 담당자들이 index 앱을 열면 한 번씩 팝업으로 보입니다.</div><input type="text" id="notice-title" placeholder="공지 제목" value="공지사항"><textarea id="notice-message" placeholder="공지 내용을 입력하세요"></textarea><label style="display:flex;align-items:center;gap:8px;margin-top:10px;font-size:.85rem;font-weight:850;color:#536c6e;"><input type="checkbox" id="notice-active" checked style="width:18px;height:18px;">공지 활성화</label><div class="notice-preview" id="notice-preview">공지 미리보기</div><div class="notice-actions"><button class="btn-save" id="notice-save">공지 저장</button><button class="btn-save btn-danger" id="notice-stop">공지 중지</button></div><button class="pin-cancel" id="notice-cancel">닫기</button></div></div>
-<script type="module" src="./js/admin-app.js?v=2026.12.07-weekday"></script>
+<script type="module" src="./js/admin-app.js?v=2026.12.07-zone"></script>
 </body>
 </html>

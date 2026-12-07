@@ -109,7 +109,7 @@ export function initMonthlyReport({ root = document, storage = localStorage, get
   };
 
   const renderBadge = (report, month) => {
-    btnLabel.textContent = `${monthLabel(month)} 보고 제출`;
+    btnLabel.textContent = `${monthLabel(month)} 월말보고`;
     badge.textContent = report ? '제출 완료' : '미제출';
     badge.classList.toggle('done', !!report);
   };
@@ -131,7 +131,7 @@ export function initMonthlyReport({ root = document, storage = localStorage, get
       month = currentMonth = picked.month;
       renderBadge(picked.report, month);
     } catch {
-      btnLabel.textContent = `${monthLabel(month)} 보고 제출`;
+      btnLabel.textContent = `${monthLabel(month)} 월말보고`;
       badge.textContent = '확인 불가';
       badge.classList.remove('done');
     }
