@@ -355,6 +355,7 @@ async function refreshNow() {
   btn.classList.add('busy');
   btn.querySelector('span').textContent = '불러오는 중…';
   try {
+    if (!isYearView()) monthlyActivityCache.delete(shiftMonthKey(elMonth.value, -1)); // 구역발표(전달 문서)도 새로
     await loadAll({ scope: scopeOf(elMonth.value), force: true });
     const failed = lastLoadErrors.length;
     note.textContent = failed
@@ -380,6 +381,7 @@ function updateMonthOptions(preferred = '') {
   const months = [
     ...new Set([
       ...recentMonthKeys(36),
+      shiftMonthKey(localMonthKey(), 1), // 다음 달 구역발표를 미리 받을 수 있게
       ...allSubmissions.filter((s) => s.날짜).map((s) => s.날짜.substring(0, 7)),
       ...allMonthlyActivities.filter((x) => x.월).map((x) => x.월),
     ]),
@@ -1388,10 +1390,22 @@ function renderPresentPage() {
     btn.hidden = true;
     return;
   }
-  const month = elMonth.value;
+  // 위에서 고른 달 = 발표 달. 내용은 그 전달 활동이라 전달 문서에 들어 있어요.
+  const month = shiftMonthKey(elMonth.value, -1);
+  if (!monthlyActivityCache.has(month) && !monthlyActivityCache.has('all')) {
+    wrap.innerHTML = '<div class="loading">불러오는 중...</div>';
+    fetchAdminMonthlyActivities(month)
+      .then((rows) => {
+        monthlyActivityCache.set(month, rows);
+        rebuildCachedCollections();
+      })
+      .catch(() => monthlyActivityCache.set(month, []))
+      .finally(() => currentPage === 'present' && renderPresentPage());
+    return;
+  }
   const rows = ALL_DISTRICTS.map((district) => ({ district, present: presentOf(getMonthlyActivity(district, month)) }));
   const done = rows.filter((r) => r.present);
-  document.getElementById('present-title').textContent = `${zoneMonthLabel(shiftMonthKey(month, 1))} 구역발표`;
+  document.getElementById('present-title').textContent = `${zoneMonthLabel(elMonth.value)} 구역발표`;
   badge.textContent = `${done.length} / ${rows.length}`;
   badge.className = `badge ${done.length === rows.length ? 'badge-ok' : 'badge-no'}`;
   wrap.innerHTML = `<div class="present-grid">${rows
@@ -1417,7 +1431,7 @@ async function downloadPresentPpt() {
   const btn = document.getElementById('present-ppt-btn');
   const label = btn.querySelector('span');
   const before = label.textContent;
-  const month = elMonth.value;
+  const month = shiftMonthKey(elMonth.value, -1);
   btn.disabled = true;
   label.textContent = 'PPT 만드는 중...';
   try {
