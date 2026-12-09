@@ -8,10 +8,10 @@ test('둘째 토요일', () => {
   assert.equal(secondSaturday('2026-08'), '2026-08-08');
 });
 
-test('발표일이 지나면 다음 달 발표', () => {
+test('발표 달은 이번 달', () => {
   assert.equal(pickPresentMonth(new Date(2026, 11, 7)), '2026-12');
-  assert.equal(pickPresentMonth(new Date(2026, 11, 12)), '2026-12');
-  assert.equal(pickPresentMonth(new Date(2026, 11, 13)), '2027-01');
+  assert.equal(pickPresentMonth(new Date(2026, 11, 28)), '2026-12');
+  assert.equal(pickPresentMonth(new Date(2027, 0, 2)), '2027-01');
 });
 
 test('제출 내용 만들기', () => {
@@ -21,10 +21,10 @@ test('제출 내용 만들기', () => {
     author: '강지승',
     values: { meet: ' 교회당 ', small: '', ev: '홍길동', vi: '', etc: '', pmeet: '교회당', psmall: '', plan: '- 심방\n\n전도 ' },
   });
-  assert.equal(x.활동월, '2026-11');
+  assert.equal(x.활동월, '2026-12');
   assert.equal(x.구역모임장소, '교회당');
   assert.deepEqual(x.계획, ['심방', '전도']);
-  assert.throws(() => buildZonePresent({ district: '25구역', presentMonth: '2026-12', values: { meet: '', pmeet: 'a', plan: '' } }), /11월 구역모임/);
+  assert.throws(() => buildZonePresent({ district: '25구역', presentMonth: '2026-12', values: { meet: '', pmeet: 'a', plan: '' } }), /12월 구역모임/);
   assert.throws(() => buildZonePresent({ district: '25구역', presentMonth: '2026-12', values: { meet: 'a', pmeet: 'a', plan: '1\n2\n3\n4' } }), /3줄/);
   assert.deepEqual(planLines('· 가\n• 나'), ['가', '나']);
 });
@@ -51,7 +51,7 @@ test('통계표 달 순서', () => {
 test('통계 우선순위: 월말보고 → 이전 자료 → 계산', () => {
   const report = { 주일말씀: 20, 수요말씀: 10, 구역모임: 12, 주일말씀회별: { 은장회: 5, 봉사회: 5, 어머니회: 7, 청년회: 3 }, 전도: 2, 심방: 1 };
   const h = buildHistory({
-    activityMonth: '2026-11',
+    statsMonth: '2026-11',
     reportOf: (k) => (k === '2026-11' ? report : null),
     baseline: { months: { '2026-01': { sunday: [1, 2, 3, 4] } } },
     computed: (k) => (k === '2026-10' ? { sunday: [9, 9, 9, 9] } : null),

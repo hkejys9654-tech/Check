@@ -36,8 +36,8 @@ import { defaultReportMonth, formatByCat, reportOf } from './monthly-report.js?v
 import { isHangulName } from './user-profile.js?v=2026.11.30-login';
 import { switchDistrictRoster } from './roster-switch.js';
 import { calculateMonthlyFormStats } from './google-form-utils.js';
-import { monthLabel as zoneMonthLabel, presentOf } from './zone-present.js?v=2026.12.07-zone4';
-import { buildHistory, buildZonePresentationPpt, recordFromStats, tableMonthKeys } from './zone-ppt.js?v=2026.12.07-zone2';
+import { monthLabel as zoneMonthLabel, presentOf } from './zone-present.js?v=2026.12.10-zone';
+import { buildHistory, buildZonePresentationPpt, recordFromStats, tableMonthKeys } from './zone-ppt.js?v=2026.12.10-zone';
 import { ZONE_BASELINE_STATS } from './zone-baseline.js';
 const ADMIN_PIN = '0000';
 let pinInput = '',
@@ -355,7 +355,6 @@ async function refreshNow() {
   btn.classList.add('busy');
   btn.querySelector('span').textContent = '불러오는 중…';
   try {
-    if (!isYearView()) monthlyActivityCache.delete(shiftMonthKey(elMonth.value, -1)); // 구역발표(전달 문서)도 새로
     await loadAll({ scope: scopeOf(elMonth.value), force: true });
     const failed = lastLoadErrors.length;
     note.textContent = failed
@@ -381,7 +380,6 @@ function updateMonthOptions(preferred = '') {
   const months = [
     ...new Set([
       ...recentMonthKeys(36),
-      shiftMonthKey(localMonthKey(), 1), // 다음 달 구역발표를 미리 받을 수 있게
       ...allSubmissions.filter((s) => s.날짜).map((s) => s.날짜.substring(0, 7)),
       ...allMonthlyActivities.filter((x) => x.월).map((x) => x.월),
     ]),
@@ -1380,7 +1378,7 @@ function renderReportPage() {
     };
   });
 }
-// ── 구역발표: 위에서 고른 달 = 활동월, 발표는 다음 달 ──
+// ── 구역발표: 위에서 고른 달 = 발표 달 = 활동 달 (계획은 다음 달, 통계는 전달까지) ──
 function renderPresentPage() {
   const wrap = document.getElementById('present-wrap');
   const badge = document.getElementById('present-badge');
@@ -1390,22 +1388,10 @@ function renderPresentPage() {
     btn.hidden = true;
     return;
   }
-  // 위에서 고른 달 = 발표 달. 내용은 그 전달 활동이라 전달 문서에 들어 있어요.
-  const month = shiftMonthKey(elMonth.value, -1);
-  if (!monthlyActivityCache.has(month) && !monthlyActivityCache.has('all')) {
-    wrap.innerHTML = '<div class="loading">불러오는 중...</div>';
-    fetchAdminMonthlyActivities(month)
-      .then((rows) => {
-        monthlyActivityCache.set(month, rows);
-        rebuildCachedCollections();
-      })
-      .catch(() => monthlyActivityCache.set(month, []))
-      .finally(() => currentPage === 'present' && renderPresentPage());
-    return;
-  }
+  const month = elMonth.value;
   const rows = ALL_DISTRICTS.map((district) => ({ district, present: presentOf(getMonthlyActivity(district, month)) }));
   const done = rows.filter((r) => r.present);
-  document.getElementById('present-title').textContent = `${zoneMonthLabel(elMonth.value)} 구역발표`;
+  document.getElementById('present-title').textContent = `${zoneMonthLabel(month)} 구역발표`;
   badge.textContent = `${done.length} / ${rows.length}`;
   badge.className = `badge ${done.length === rows.length ? 'badge-ok' : 'badge-no'}`;
   wrap.innerHTML = `<div class="present-grid">${rows
@@ -1429,7 +1415,7 @@ function openPresentModal(district, month) {
   const modal = document.getElementById('present-modal');
   const line = (k, v) => `<p>${k} : ${escapeHtml(v || '')}</p>`;
   const plans = (p.계획 || []).map((x) => `<p>- ${escapeHtml(x)}</p>`).join('') || '<p>-</p>';
-  document.getElementById('present-modal-title').textContent = `${district} · ${zoneMonthLabel(shiftMonthKey(month, 1))} 구역발표`;
+  document.getElementById('present-modal-title').textContent = `${district} · ${zoneMonthLabel(month)} 구역발표`;
   document.getElementById('present-view').innerHTML =
     (p.수정요청 ? `<div class="pv-note">수정 요청함: ${escapeHtml(p.수정요청.메모 || '')}</div>` : '') +
     `<h4>■ ${zoneMonthLabel(month)} 활동사항</h4>` +
@@ -1484,7 +1470,8 @@ async function downloadPresentPpt() {
   const btn = document.getElementById('present-ppt-btn');
   const label = btn.querySelector('span');
   const before = label.textContent;
-  const month = shiftMonthKey(elMonth.value, -1);
+  const month = elMonth.value;
+  const statsMonth = shiftMonthKey(month, -1);
   btn.disabled = true;
   label.textContent = 'PPT 만드는 중...';
   try {
@@ -1499,7 +1486,7 @@ async function downloadPresentPpt() {
     const activityOf = (d, key) => activities.find((x) => x.구역 === d && x.월 === key) || null;
     // 통계표에 비는 달은 그 달 출석 기록으로 계산합니다. (필요한 달만 받아옴)
     const subsByMonth = new Map();
-    const needMonths = tableMonthKeys(month).filter((key) => key <= month);
+    const needMonths = tableMonthKeys(statsMonth).filter((key) => key <= statsMonth);
     await Promise.all(
       needMonths.map(async (key) => {
         const cached = submissionCache.get(key);
@@ -1511,7 +1498,7 @@ async function downloadPresentPpt() {
       if (!present) return null;
       const roster = rosterMembers(district);
       const history = buildHistory({
-        activityMonth: month,
+        statsMonth,
         reportOf: (key) => reportOf(activityOf(district, key)),
         baseline: ZONE_BASELINE_STATS[district],
         computed: (key) => {
@@ -1531,8 +1518,8 @@ async function downloadPresentPpt() {
       });
       return { zoneName: district, present, totalMembers: activeRosterMembers(district).length, history };
     }).filter(Boolean);
-    const blob = await buildZonePresentationPpt({ JSZip, template, activityMonth: month, zones });
-    const present = shiftMonthKey(month, 1);
+    const blob = await buildZonePresentationPpt({ JSZip, template, presentMonth: month, zones });
+    const present = month;
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;

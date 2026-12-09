@@ -17,10 +17,10 @@ export const TABLE_MONTHS = [12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
 
 // ── 통계표 값 (DOM 없이 계산) ──
 
-// 통계표는 12월~11월. 활동월이 속한 해의 표를 고릅니다.
-export function tableMonthKeys(activityMonth) {
-  const year = Number(activityMonth.slice(0, 4));
-  const month = Number(activityMonth.slice(5));
+// 통계표는 12월~11월. 마지막 통계 달이 속한 해의 표를 고릅니다.
+export function tableMonthKeys(statsMonth) {
+  const year = Number(statsMonth.slice(0, 4));
+  const month = Number(statsMonth.slice(5));
   const decemberYear = month === 12 ? year : year - 1;
   return TABLE_MONTHS.map((m) => `${m === 12 ? decemberYear : decemberYear + 1}-${String(m).padStart(2, '0')}`);
 }
@@ -55,10 +55,10 @@ export function recordFromStats(stats, activity) {
 }
 
 // 우선순위: 월말보고 → 앱 도입 전 자료 → 출석 기록으로 계산
-export function buildHistory({ activityMonth, reportOf, baseline, computed }) {
+export function buildHistory({ statsMonth, reportOf, baseline, computed }) {
   const months = {};
-  tableMonthKeys(activityMonth).forEach((key) => {
-    if (key > activityMonth) return;
+  tableMonthKeys(statsMonth).forEach((key) => {
+    if (key > statsMonth) return;
     const record = recordFromReport(reportOf(key)) || baseline?.months?.[key] || computed(key);
     if (record) months[key] = record;
   });
@@ -157,17 +157,17 @@ const parse = (xml) => {
 };
 const mLabel = (key) => `${Number(key.slice(5))}월`;
 
-function fillActivity(docNode, zone, activityMonth) {
+function fillActivity(docNode, zone, presentMonth) {
   const p = zone.present;
   const plans = p.계획 || [];
   replaceZoneName(docNode, 4, zone.zoneName);
   replaceParagraphs(docNode, 2, {
-    0: `■ ${mLabel(activityMonth)} 활동사항`,
+    0: `■ ${mLabel(presentMonth)} 활동사항`,
     2: `1. 구역모임 장소 : ${p.구역모임장소 || ''}              - 조모임 장소 : ${p.조모임장소 || ''}`,
     4: `2. 전도 : ${p.전도 || ''}`,
     6: `3. 심방 : ${p.심방 || ''}`,
     8: `4. 기타 : ${p.기타 || ''}`,
-    11: `■ ${mLabel(shiftMonthKey(activityMonth, 1))} 계획사항`,
+    11: `■ ${mLabel(shiftMonthKey(presentMonth, 1))} 계획사항`,
     13: `1. 구역모임 장소 : ${p.계획구역모임장소 || ''}              - 조모임 장소 : ${p.계획조모임장소 || ''}`,
     16: plans[0] ? `- ${plans[0]}` : '-',
     17: plans[1] ? `- ${plans[1]}` : '-',
@@ -175,10 +175,10 @@ function fillActivity(docNode, zone, activityMonth) {
   });
 }
 
-function fillStats(docNode, zone, activityMonth) {
+function fillStats(docNode, zone, statsMonth) {
   replaceZoneName(docNode, 4, zone.zoneName);
   replaceShapeText(docNode, 8, `1. 말씀/구역모임 평균 참석 인원    총원 : ${zone.totalMembers}명`);
-  tableMonthKeys(activityMonth).forEach((key, i) => {
+  tableMonthKeys(statsMonth).forEach((key, i) => {
     const r = zone.history[key] || null;
     const valueCol = 3 + i * 2;
     [
@@ -196,7 +196,9 @@ function fillStats(docNode, zone, activityMonth) {
 }
 
 // zones: [{ zoneName, present, totalMembers, history }] (발표 순서대로)
-export async function buildZonePresentationPpt({ JSZip, template, activityMonth, zones }) {
+// presentMonth: 발표 달(=활동 달). 통계표는 그 전달까지입니다.
+export async function buildZonePresentationPpt({ JSZip, template, presentMonth, zones }) {
+  const statsMonth = shiftMonthKey(presentMonth, -1);
   if (!zones.length) throw new Error('제출한 구역이 없어요.');
   const zip = await JSZip.loadAsync(template);
   const read = (path) => {
@@ -219,7 +221,6 @@ export async function buildZonePresentationPpt({ JSZip, template, activityMonth,
 
   // 표지
   const cover = parse(coverXml);
-  const presentMonth = shiftMonthKey(activityMonth, 1);
   replaceParagraphs(cover, 3, { 0: `${presentMonth.slice(0, 4)}년 ${mLabel(presentMonth)}`, 1: '봉사회임원모임' });
   zip.file('ppt/slides/slide1.xml', ser.serializeToString(cover));
 
@@ -274,10 +275,10 @@ export async function buildZonePresentationPpt({ JSZip, template, activityMonth,
 
   zones.forEach((zone) => {
     const act = parse(actXml);
-    fillActivity(act, zone, activityMonth);
+    fillActivity(act, zone, presentMonth);
     addSlide(ser.serializeToString(act), actRels);
     const stat = parse(statXml);
-    fillStats(stat, zone, activityMonth);
+    fillStats(stat, zone, statsMonth);
     addSlide(ser.serializeToString(stat), statRels);
   });
 
