@@ -1379,6 +1379,8 @@ function renderReportPage() {
   });
 }
 // ── 구역발표: 위에서 고른 달 = 발표 달 = 활동 달 (계획은 다음 달, 통계는 전달까지) ──
+let presentPick = { month: '', set: new Set() };
+
 function renderPresentPage() {
   const wrap = document.getElementById('present-wrap');
   const badge = document.getElementById('present-badge');
@@ -1394,19 +1396,37 @@ function renderPresentPage() {
   document.getElementById('present-title').textContent = `${zoneMonthLabel(month)} 구역발표`;
   badge.textContent = `${done.length} / ${rows.length}`;
   badge.className = `badge ${done.length === rows.length ? 'badge-ok' : 'badge-no'}`;
+  if (presentPick.month !== month) presentPick = { month, set: new Set() };
+  const picked = presentPick.set;
   wrap.innerHTML = `<div class="present-grid">${rows
     .map(({ district, present: p }) => {
-      const cls = p ? (p.수정요청 ? ' fix' : ' done') : '';
+      const cls = p ? (p.수정요청 ? ' fix' : ' done') + (picked.has(district) ? ' sel' : '') : '';
       const sub = p ? (p.수정요청 ? '수정 요청' : p.작성자 || '제출') : '미제출';
-      return `<div class="present-cell${cls}" data-present="${escapeHtml(district)}"><b>${escapeHtml(district)}</b><span>${escapeHtml(sub)}</span></div>`;
+      const view = p ? `<button type="button" class="present-view-btn" aria-label="${escapeHtml(district)} 내용 보기">내용 보기</button>` : '';
+      return `<div class="present-cell${cls}" data-present="${escapeHtml(district)}"><b>${escapeHtml(district)}</b><span>${escapeHtml(sub)}</span>${view}</div>`;
     })
     .join('')}</div>`;
+  // 누르면 선택/해제, 눈 모양은 내용 보기
   wrap.querySelectorAll('.present-cell.done, .present-cell.fix').forEach((el) => {
-    el.onclick = () => openPresentModal(el.dataset.present, month);
+    const district = el.dataset.present;
+    el.onclick = () => {
+      if (picked.has(district)) picked.delete(district);
+      else picked.add(district);
+      renderPresentPage();
+    };
+    el.querySelector('.present-view-btn').onclick = (e) => {
+      e.stopPropagation();
+      openPresentModal(district, month);
+    };
   });
+  refreshIcons();
   btn.hidden = false;
   btn.disabled = !done.length;
-  btn.querySelector('span').textContent = done.length ? `PPT 받기 (${done.length}개 구역)` : 'PPT 받기';
+  btn.querySelector('span').textContent = picked.size
+    ? `선택한 ${picked.size}개 구역 PPT 받기`
+    : done.length
+      ? `전체 PPT 받기 (${done.length}개 구역)`
+      : 'PPT 받기';
 }
 
 function openPresentModal(district, month) {
@@ -1493,7 +1513,9 @@ async function downloadPresentPpt() {
         subsByMonth.set(key, cached || (await fetchAdminSubmissions(key).catch(() => [])));
       }),
     );
+    const picked = presentPick.month === month ? presentPick.set : new Set();
     const zones = ALL_DISTRICTS.map((district) => {
+      if (picked.size && !picked.has(district)) return null;
       const present = presentOf(activityOf(district, month));
       if (!present) return null;
       const roster = rosterMembers(district);
@@ -1523,7 +1545,8 @@ async function downloadPresentPpt() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${present.slice(0, 4)}년 ${zoneMonthLabel(present)} 구역발표.pptx`;
+    const suffix = !picked.size ? '' : zones.length === 1 ? ` ${zones[0].zoneName}` : ` ${zones.length}개 구역`;
+    a.download = `${present.slice(0, 4)}년 ${zoneMonthLabel(present)} 구역발표${suffix}.pptx`;
     document.body.appendChild(a);
     a.click();
     a.remove();
