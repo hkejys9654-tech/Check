@@ -32,12 +32,12 @@ import {
   scheduledMeetingCounts,
 } from './stats-utils.js';
 import { escapeHtml as escapeHtmlValue, installAccessibleModals } from './ui-utils.js?v=2026.11.30-fast';
-import { defaultReportMonth, formatByCat, reportOf } from './monthly-report.js?v=2026.12.07-report';
+import { defaultReportMonth, formatByCat, reportOf } from './monthly-report.js?v=2026.12.10-term';
 import { isHangulName } from './user-profile.js?v=2026.11.30-login';
 import { switchDistrictRoster } from './roster-switch.js';
 import { calculateMonthlyFormStats } from './google-form-utils.js';
-import { monthLabel as zoneMonthLabel, presentOf } from './zone-present.js?v=2026.12.10-zone';
-import { buildHistory, buildZonePresentationPpt, recordFromStats, tableMonthKeys } from './zone-ppt.js?v=2026.12.10-zone';
+import { monthLabel as zoneMonthLabel, presentOf } from './zone-present.js?v=2026.12.10-term';
+import { buildHistory, buildZonePresentationPpt, recordFromStats, tableMonthKeys } from './zone-ppt.js?v=2026.12.10-term';
 import { ZONE_BASELINE_STATS } from './zone-baseline.js';
 const ADMIN_PIN = '0000';
 let pinInput = '',
@@ -556,7 +556,7 @@ function renderMonthlyCheck() {
     const ev = x && Array.isArray(x.전도) ? x.전도.length : 0,
       vi = x && Array.isArray(x.심방) ? x.심방.length : 0;
     const wait = !!(x && x.상태 === '확인대기');
-    // 월간 보고만 있고 총원·전도·심방을 입력하지 않은 문서는 미입력으로 봅니다.
+    // 월간보고만 있고 총원·전도·심방을 입력하지 않은 문서는 미입력으로 봅니다.
     const entered = !!(x && (leader !== null || admin !== null || ev > 0 || vi > 0 || x.상태));
     const status = !entered ? '미입력' : wait ? '확인대기' : '확정';
     const cls = !entered ? 'none' : wait ? 'wait' : '';
@@ -741,7 +741,7 @@ const PAGE_TITLES = {
   requests: '명단 변경 요청',
   districts: '구역별 현황',
   district: '구역 상세',
-  report: '월말보고',
+  report: '월간보고',
   meeting: '모임별 통계',
   activity: '전도 · 심방',
   exclude: '집회 · 제외일',
@@ -916,8 +916,8 @@ function renderHome() {
     if (none.length) lines.push(['alert-circle', '', `출석 안 올림 · <b>${nums(none)}</b>`, 'districts']);
     if (gaps.length) lines.push(['calendar-minus', '', `빠진 날 있음 · <b>${nums(gaps)}</b>`, 'districts']);
     lines.push(['send', 'info', reported.length
-      ? `월간 보고 냄 · <b>${nums(reported)}</b>${reported.length < ALL_DISTRICTS.length ? ` <em>(${ALL_DISTRICTS.length - reported.length}곳 아직)</em>` : ''}`
-      : '월간 보고 · <em>아직 낸 구역이 없어요</em>', 'report']);
+      ? `월간보고 냄 · <b>${nums(reported)}</b>${reported.length < ALL_DISTRICTS.length ? ` <em>(${ALL_DISTRICTS.length - reported.length}곳 아직)</em>` : ''}`
+      : '월간보고 · <em>아직 낸 구역이 없어요</em>', 'report']);
   }
   if (reqCount) lines.unshift(['user-check', '', `명단 요청 <b>${reqCount}건</b> 기다리는 중`, 'requests']);
   todo.hidden = !lines.length;
@@ -2408,7 +2408,7 @@ async function exportExcelReport() {
 }
 async function exportReportExcel() {
   if (!reportRows.length) {
-    alert('불러온 월간 보고가 없습니다.');
+    alert('불러온 월간보고가 없습니다.');
     return;
   }
   try {

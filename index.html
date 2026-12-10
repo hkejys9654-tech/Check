@@ -2359,7 +2359,7 @@
         .request-chip.pending { background: #fff6e3; border-color: #f2c66d; color: #8a5a00; }
         .pending-box { padding: 10px 12px; border-radius: 13px; background: #fff6e3; border: 1px solid #f3d595; color: #7a5200; font-size: .83rem; font-weight: 800; line-height: 1.6; margin-bottom: 8px; }
 
-        /* 월간 보고 창: 화면을 꽉 채우고 위아래로만 움직이게 */
+        /* 월간보고 창: 화면을 꽉 채우고 위아래로만 움직이게 */
         #monthly-report-modal { align-items: stretch; justify-content: stretch; overscroll-behavior: contain; }
         #monthly-report-modal .modal-content {
             width: 100%; max-width: none; height: 100%; max-height: none; border-radius: 0;
@@ -2462,7 +2462,7 @@
         <div class="report-row">
             <button class="monthly-report-btn" id="btn-monthly-report" type="button">
                 <i data-lucide="send"></i>
-                <span id="monthly-report-label">월말보고</span>
+                <span id="monthly-report-label">월간보고</span>
                 <span class="monthly-report-badge" id="monthly-report-badge">확인 중</span>
             </button>
             <button class="monthly-report-btn zone-btn" id="btn-zone-present" type="button">
@@ -2670,7 +2670,7 @@
             <label>기타 계획 <small>한 줄에 하나씩, 3줄까지</small><textarea id="zp-plan" rows="4"></textarea></label>
         </section>
         <section class="zp-card zp-auto">
-            <h3>통계 <small id="zp-stats-title">11월 월말보고에서 자동</small></h3>
+            <h3>통계 <small id="zp-stats-title">11월 월간보고에서 자동</small></h3>
             <div class="zp-stats" id="zp-stats"></div>
         </section>
         <button class="btn-save" id="btn-zone-save" type="button">제출</button>
@@ -2680,7 +2680,7 @@
 <div class="modal" id="monthly-report-modal">
     <div class="modal-content">
         <div class="modal-header">
-            <h2 id="monthly-report-title">월간 보고</h2>
+            <h2 id="monthly-report-title">월간보고</h2>
             <button class="close-modal" type="button">&times;</button>
         </div>
         <div class="monthly-report-form">
@@ -2966,6 +2966,6 @@
 
 <div class="prayer-capture-root" id="prayer-capture-root"></div>
 
-<script type="module" src="./js/index-app.js?v=2026.12.10-zone"></script>
+<script type="module" src="./js/index-app.js?v=2026.12.10-term"></script>
 </body>
 </html>

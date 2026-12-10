@@ -1,4 +1,4 @@
-// 구역장 월간 보고: 구글 설문 링크 없이 앱에서 바로 제출하고, 관리자 화면에서 종합합니다.
+// 구역장 월간보고: 구글 설문 링크 없이 앱에서 바로 제출하고, 관리자 화면에서 종합합니다.
 // 보고는 monthlyActivities/{구역}/months/{월} 문서의 `월간보고` 필드에 저장합니다.
 import { CAT_NAMES } from './config.js';
 import { localMonthKey, shiftMonthKey } from './date-utils.js';
@@ -109,7 +109,7 @@ export function initMonthlyReport({ root = document, storage = localStorage, get
   };
 
   const renderBadge = (report, month) => {
-    btnLabel.textContent = `${monthLabel(month)} 월말보고`;
+    btnLabel.textContent = `${monthLabel(month)} 월간보고`;
     badge.textContent = report ? '제출 완료' : '미제출';
     badge.classList.toggle('done', !!report);
   };
@@ -131,7 +131,7 @@ export function initMonthlyReport({ root = document, storage = localStorage, get
       month = currentMonth = picked.month;
       renderBadge(picked.report, month);
     } catch {
-      btnLabel.textContent = `${monthLabel(month)} 월말보고`;
+      btnLabel.textContent = `${monthLabel(month)} 월간보고`;
       badge.textContent = '확인 불가';
       badge.classList.remove('done');
     }

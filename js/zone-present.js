@@ -117,7 +117,7 @@ export function initZonePresent({ root = document, getDistrict, getAuthor = () =
     const cell = (name, v) => `<div><small>${name}</small><b>${v ?? '—'}</b></div>`;
     box.innerHTML = report
       ? cell('주일', report.주일말씀) + cell('수요', report.수요말씀) + cell('구역모임', report.구역모임)
-      : '<p class="zp-empty">월말보고를 내면 자동으로 들어가요.</p>';
+      : '<p class="zp-empty">월간보고를 내면 자동으로 들어가요.</p>';
   };
 
   async function refresh() {
@@ -138,7 +138,7 @@ export function initZonePresent({ root = document, getDistrict, getAuthor = () =
     root.getElementById('zone-present-title').textContent = `${monthLabel(presentMonth)} 구역발표`;
     root.getElementById('zp-act-title').textContent = `${monthLabel(presentMonth)} 활동사항`;
     root.getElementById('zp-plan-title').textContent = `${monthLabel(planMonthOf(presentMonth))} 계획사항`;
-    root.getElementById('zp-stats-title').textContent = `${monthLabel(prev)} 월말보고에서 자동`;
+    root.getElementById('zp-stats-title').textContent = `${monthLabel(prev)} 월간보고에서 자동`;
     FIELDS.forEach((k) => (input(k).value = ''));
     const fixNote = root.getElementById('zp-fix');
     fixNote.hidden = true;

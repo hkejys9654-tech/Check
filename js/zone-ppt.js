@@ -27,7 +27,7 @@ export function tableMonthKeys(statsMonth) {
 
 const catArray = (byCat) => CAT_NAMES.map((cat) => (byCat && Number.isFinite(Number(byCat[cat])) ? Number(byCat[cat]) : null));
 
-// 월말보고(또는 같은 모양의 계산값) → 통계표 한 칸
+// 월간보고(또는 같은 모양의 계산값) → 통계표 한 칸
 export function recordFromReport(r) {
   if (!r) return null;
   return {
@@ -54,7 +54,7 @@ export function recordFromStats(stats, activity) {
   };
 }
 
-// 우선순위: 월말보고 → 앱 도입 전 자료 → 출석 기록으로 계산
+// 우선순위: 월간보고 → 앱 도입 전 자료 → 출석 기록으로 계산
 export function buildHistory({ statsMonth, reportOf, baseline, computed }) {
   const months = {};
   tableMonthKeys(statsMonth).forEach((key) => {
