@@ -136,17 +136,41 @@ function replaceZoneName(docNode, id, zoneName) {
   } else replaceShapeText(docNode, id, zoneName);
 }
 
-function setCell(docNode, tableId, row, col, text) {
+function tableCell(docNode, tableId, row, col) {
   const frame = Array.from(docNode.getElementsByTagNameNS(P_NS, 'graphicFrame')).find((f) => idOf(f) === String(tableId));
   const table = frame?.getElementsByTagNameNS(A_NS, 'tbl')[0];
-  const cell = table && kids(kids(table, A_NS, 'tr')[row - 1], A_NS, 'tc')[col - 1];
+  const tr = table && kids(table, A_NS, 'tr')[row - 1];
+  return tr ? kids(tr, A_NS, 'tc')[col - 1] : null;
+}
+
+function setCell(docNode, tableId, row, col, text) {
+  const cell = tableCell(docNode, tableId, row, col);
   const p = cell && kids(kids(cell, A_NS, 'txBody')[0], A_NS, 'p')[0];
   if (!p) throw new Error('통계표 칸을 찾지 못했어요.');
   const next = paragraphWithText(p, String(text));
+  // 원래 서식은 달마다 글씨 굵기가 달라서, 숫자는 모두 같은 크기·굵게 맞춥니다.
   ['rPr', 'defRPr', 'endParaRPr'].forEach((tag) =>
-    Array.from(next.getElementsByTagNameNS(A_NS, tag)).forEach((n) => n.setAttribute('sz', '1000')),
+    Array.from(next.getElementsByTagNameNS(A_NS, tag)).forEach((n) => {
+      n.setAttribute('sz', '1000');
+      n.setAttribute('b', '1');
+    }),
   );
   p.replaceWith(next);
+}
+
+// 원래 서식은 7월까지만 합계 칸이 네 줄 합쳐져 있어서, 8~11월도 똑같이 합칩니다.
+function mergeTotalCell(docNode, tableId, row, col) {
+  const top = tableCell(docNode, tableId, row, col);
+  if (!top || top.getAttribute('rowSpan') === '4') return;
+  top.setAttribute('rowSpan', '4');
+  top.removeAttribute('vMerge');
+  for (let k = 1; k < 4; k += 1) {
+    const below = tableCell(docNode, tableId, row + k, col);
+    if (below) {
+      below.setAttribute('vMerge', '1');
+      below.removeAttribute('rowSpan');
+    }
+  }
 }
 
 const show = (v) => (v === null || v === undefined ? '' : String(Math.round(Number(v) * 100) / 100));
@@ -188,6 +212,7 @@ function fillStats(docNode, zone, statsMonth) {
     ].forEach((g) => {
       const vals = r && Array.isArray(r[g.key]) ? r[g.key] : [];
       for (let k = 0; k < 4; k += 1) setCell(docNode, 5, g.row + k, valueCol, show(vals[k]));
+      mergeTotalCell(docNode, 5, g.row, valueCol + 1);
       setCell(docNode, 5, g.row, valueCol + 1, show(r?.totals?.[g.key]));
     });
     setCell(docNode, 5, 14, valueCol, show(r?.evangelismCount));
