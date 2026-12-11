@@ -37,7 +37,7 @@ import { isHangulName } from './user-profile.js?v=2026.11.30-login';
 import { switchDistrictRoster } from './roster-switch.js';
 import { calculateMonthlyFormStats } from './google-form-utils.js';
 import { monthLabel as zoneMonthLabel, presentOf } from './zone-present.js?v=2026.12.10-term';
-import { buildHistory, buildZonePresentationPpt, recordFromStats, tableMonthKeys } from './zone-ppt.js?v=2026.12.11-merge';
+import { buildHistory, buildZonePresentationPpt, recordFromStats, tableMonthKeys } from './zone-ppt.js?v=2026.12.11-ctable';
 import { ZONE_BASELINE_STATS } from './zone-baseline.js';
 const ADMIN_PIN = '0000';
 let pinInput = '',
