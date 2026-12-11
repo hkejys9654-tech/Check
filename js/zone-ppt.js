@@ -136,43 +136,6 @@ function replaceZoneName(docNode, id, zoneName) {
   } else replaceShapeText(docNode, id, zoneName);
 }
 
-function tableCell(docNode, tableId, row, col) {
-  const frame = Array.from(docNode.getElementsByTagNameNS(P_NS, 'graphicFrame')).find((f) => idOf(f) === String(tableId));
-  const table = frame?.getElementsByTagNameNS(A_NS, 'tbl')[0];
-  const tr = table && kids(table, A_NS, 'tr')[row - 1];
-  return tr ? kids(tr, A_NS, 'tc')[col - 1] : null;
-}
-
-function setCell(docNode, tableId, row, col, text) {
-  const cell = tableCell(docNode, tableId, row, col);
-  const p = cell && kids(kids(cell, A_NS, 'txBody')[0], A_NS, 'p')[0];
-  if (!p) throw new Error('통계표 칸을 찾지 못했어요.');
-  const next = paragraphWithText(p, String(text));
-  // 원래 서식은 달마다 글씨 굵기가 달라서, 숫자는 모두 같은 크기·굵게 맞춥니다.
-  ['rPr', 'defRPr', 'endParaRPr'].forEach((tag) =>
-    Array.from(next.getElementsByTagNameNS(A_NS, tag)).forEach((n) => {
-      n.setAttribute('sz', '1000');
-      n.setAttribute('b', '1');
-    }),
-  );
-  p.replaceWith(next);
-}
-
-// 원래 서식은 7월까지만 합계 칸이 네 줄 합쳐져 있어서, 8~11월도 똑같이 합칩니다.
-function mergeTotalCell(docNode, tableId, row, col) {
-  const top = tableCell(docNode, tableId, row, col);
-  if (!top || top.getAttribute('rowSpan') === '4') return;
-  top.setAttribute('rowSpan', '4');
-  top.removeAttribute('vMerge');
-  for (let k = 1; k < 4; k += 1) {
-    const below = tableCell(docNode, tableId, row + k, col);
-    if (below) {
-      below.setAttribute('vMerge', '1');
-      below.removeAttribute('rowSpan');
-    }
-  }
-}
-
 const show = (v) => (v === null || v === undefined ? '' : String(Math.round(Number(v) * 100) / 100));
 const parse = (xml) => {
   const d = new DOMParser().parseFromString(xml, 'application/xml');
@@ -199,25 +162,82 @@ function fillActivity(docNode, zone, presentMonth) {
   });
 }
 
+// ── 통계표 (C안): 모임마다 은장·봉사·어머니·청년 + 합계, 맨 아래 전도·심방 ──
+const GROUPS = [
+  { label: '주일', key: 'sunday', tint: 'E6F4F0', ink: '2F7F6D' },
+  { label: '수요', key: 'wednesday', tint: 'EEEBFA', ink: '5B4AA8' },
+  { label: '구역', key: 'meeting', tint: 'FCEFE4', ink: 'A85A26' },
+];
+const CAT_SHORT = ['은장회', '봉사회', '어머니회', '청년회'];
+const LINE = 'DFE5EE';
+const esc = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+function cellXml(text, { fill = 'FFFFFF', color = '24364F', size = 1200, bold = false, attrs = '' } = {}) {
+  const line = (tag) => `<a:${tag} w="9525"><a:solidFill><a:srgbClr val="${LINE}"/></a:solidFill></a:${tag}>`;
+  const run = text === '' || text === null || text === undefined
+    ? `<a:endParaRPr lang="ko-KR" sz="${size}"/>`
+    : `<a:r><a:rPr lang="ko-KR" altLang="en-US" sz="${size}" b="${bold ? 1 : 0}"><a:solidFill><a:srgbClr val="${color}"/></a:solidFill></a:rPr><a:t>${esc(text)}</a:t></a:r>`;
+  return `<a:tc${attrs}><a:txBody><a:bodyPr/><a:lstStyle/><a:p><a:pPr algn="ctr"/>${run}</a:p></a:txBody>` +
+    `<a:tcPr marL="0" marR="0" marT="0" marB="0" anchor="ctr">${line('lnL')}${line('lnR')}${line('lnT')}${line('lnB')}` +
+    `<a:solidFill><a:srgbClr val="${fill}"/></a:solidFill></a:tcPr></a:tc>`;
+}
+
+export function statsTableXml(zone, statsMonth, width, height) {
+  const keys = tableMonthKeys(statsMonth);
+  const recs = keys.map((k) => zone.history[k] || null);
+  const c1 = 640000;
+  const c2 = 980000;
+  const cm = Math.floor((width - c1 - c2) / 12);
+  const headH = 330000;
+  const rowH = Math.floor((height - headH) / 17);
+  const grid = [c1, c2, ...keys.map(() => cm)].map((w) => `<a:gridCol w="${w}"/>`).join('');
+  const rows = [];
+  const head = { fill: '6F97D6', color: 'FFFFFF', size: 1350, bold: true };
+  rows.push(
+    `<a:tr h="${headH}">${cellXml('', { ...head, attrs: ' gridSpan="2"' })}${cellXml('', { ...head, attrs: ' hMerge="1"' })}` +
+      keys.map((k) => cellXml(mLabel(k), head)).join('') + '</a:tr>',
+  );
+  GROUPS.forEach((g) => {
+    CAT_SHORT.forEach((cat, i) => {
+      const first = i === 0
+        ? cellXml(g.label, { fill: g.tint, color: g.ink, size: 1500, bold: true, attrs: ' rowSpan="5"' })
+        : cellXml('', { fill: g.tint, attrs: ' vMerge="1"' });
+      const vals = recs.map((r) => cellXml(show(r?.[g.key]?.[i]))).join('');
+      rows.push(`<a:tr h="${rowH}">${first}${cellXml(cat, { color: '5E6F86', bold: true })}${vals}</a:tr>`);
+    });
+    const tot = { fill: g.tint, color: g.ink, size: 1350, bold: true };
+    rows.push(
+      `<a:tr h="${rowH}">${cellXml('', { fill: g.tint, attrs: ' vMerge="1"' })}${cellXml('합계', tot)}` +
+        recs.map((r) => cellXml(show(r?.totals?.[g.key]), tot)).join('') + '</a:tr>',
+    );
+  });
+  [['전도', 'evangelismCount'], ['심방', 'visitCount']].forEach(([label, key]) => {
+    const lab = { fill: 'F1F4F8', size: 1350, bold: true };
+    rows.push(
+      `<a:tr h="${rowH}">${cellXml(label, { ...lab, attrs: ' gridSpan="2"' })}${cellXml('', { ...lab, attrs: ' hMerge="1"' })}` +
+        recs.map((r) => cellXml(show(r?.[key]), { bold: true })).join('') + '</a:tr>',
+    );
+  });
+  return `<a:tbl xmlns:a="${A_NS}"><a:tblPr/><a:tblGrid>${grid}</a:tblGrid>${rows.join('')}</a:tbl>`;
+}
+
 function fillStats(docNode, zone, statsMonth) {
   replaceZoneName(docNode, 4, zone.zoneName);
   replaceShapeText(docNode, 8, `1. 말씀/구역모임 평균 참석 인원    총원 : ${zone.totalMembers}명`);
-  tableMonthKeys(statsMonth).forEach((key, i) => {
-    const r = zone.history[key] || null;
-    const valueCol = 3 + i * 2;
-    [
-      { row: 2, key: 'sunday' },
-      { row: 6, key: 'wednesday' },
-      { row: 10, key: 'meeting' },
-    ].forEach((g) => {
-      const vals = r && Array.isArray(r[g.key]) ? r[g.key] : [];
-      for (let k = 0; k < 4; k += 1) setCell(docNode, 5, g.row + k, valueCol, show(vals[k]));
-      mergeTotalCell(docNode, 5, g.row, valueCol + 1);
-      setCell(docNode, 5, g.row, valueCol + 1, show(r?.totals?.[g.key]));
-    });
-    setCell(docNode, 5, 14, valueCol, show(r?.evangelismCount));
-    setCell(docNode, 5, 15, valueCol, show(r?.visitCount));
-  });
+  const frame = Array.from(docNode.getElementsByTagNameNS(P_NS, 'graphicFrame')).find((f) => idOf(f) === '5');
+  const old = frame?.getElementsByTagNameNS(A_NS, 'tbl')[0];
+  if (!old) throw new Error('통계표 칸을 찾지 못했어요.');
+  // 표 자리를 제목 바로 아래부터 슬라이드 아래쪽까지 넓게 씁니다.
+  const xfrm = frame.getElementsByTagNameNS(P_NS, 'xfrm')[0];
+  const off = xfrm.getElementsByTagNameNS(A_NS, 'off')[0];
+  const ext = xfrm.getElementsByTagNameNS(A_NS, 'ext')[0];
+  const width = Number(ext.getAttribute('cx'));
+  const top = 1600000;
+  const height = 6740000 - top;
+  off.setAttribute('y', String(top));
+  ext.setAttribute('cy', String(height));
+  const table = parse(statsTableXml(zone, statsMonth, width, height)).documentElement;
+  old.replaceWith(docNode.importNode(table, true));
 }
 
 // zones: [{ zoneName, present, totalMembers, history }] (발표 순서대로)
