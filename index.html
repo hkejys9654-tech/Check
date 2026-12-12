@@ -2398,13 +2398,11 @@
         .zp-card h3 small, .zp-card label small { font-size: .74rem; color: var(--muted); font-weight: 750; margin-left: 4px; }
         .zp-card label { display: block; font-size: .8rem; font-weight: 850; color: #4d6a6e; margin-top: 8px; }
         .zp-card input, .zp-card textarea { display: block; width: 100%; margin-top: 5px; padding: 10px 12px; border: 1.5px solid var(--line); border-radius: 11px; font-size: .95rem; font-family: inherit; background: #fff; }
-        .zp-auto { margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: #eef8f6; border: 1.5px dashed #b9e0d8; }
-        .zp-auto-head { font-size: .8rem; font-weight: 850; color: #4d6a6e; margin-bottom: 4px; }
-        .zp-auto-head small { font-size: .72rem; color: var(--muted); font-weight: 750; margin-left: 4px; }
+        .zp-auto { margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: #eef8f6; }
         .zp-auto-row { display: flex; gap: 10px; font-size: .92rem; line-height: 1.5; color: var(--navy); }
         .zp-auto-row b { flex: none; width: 34px; color: #2b8a76; }
         .zp-auto-row span { font-weight: 750; word-break: keep-all; }
-        .zp-auto-row span.empty { color: var(--muted); font-weight: 650; }
+        .zp-auto[hidden], .zp-auto-row[hidden] { display: none; }
         .zp-two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
         .zp-two label { margin-top: 0; }
         .zp-auto { background: #f2f9f9; }
@@ -2664,8 +2662,7 @@
                 <label>구역모임 장소<input id="zp-meet" type="text" placeholder="예: 교회당"></label>
                 <label>조모임 장소<input id="zp-small" type="text" placeholder="예: 리브가s 가정"></label>
             </div>
-            <div class="zp-auto">
-                <div class="zp-auto-head">전도 · 심방 <small>'월간 총원·전도·심방'에서 자동</small></div>
+            <div class="zp-auto" id="zp-auto" hidden>
                 <div class="zp-auto-row"><b>전도</b><span id="zp-ev"></span></div>
                 <div class="zp-auto-row"><b>심방</b><span id="zp-vi"></span></div>
             </div>
@@ -2976,6 +2973,6 @@
 
 <div class="prayer-capture-root" id="prayer-capture-root"></div>
 
-<script type="module" src="./js/index-app.js?v=2026.12.12-evlink"></script>
+<script type="module" src="./js/index-app.js?v=2026.12.12-evquiet"></script>
 </body>
 </html>

@@ -109,13 +109,15 @@ export function initZonePresent({ root = document, getDistrict, getAuthor = () =
   let busy = false;
   let names = { ev: '', vi: '' };
   const paintNames = () => {
+    // 명단이 있을 때만 보여줍니다.
     const show = (id, text) => {
       const el = root.getElementById(id);
-      el.textContent = text || '아직 없어요';
-      el.classList.toggle('empty', !text);
+      el.textContent = text;
+      el.parentNode.hidden = !text;
     };
     show('zp-ev', names.ev);
     show('zp-vi', names.vi);
+    root.getElementById('zp-auto').hidden = !names.ev && !names.vi;
   };
 
   const paintBadge = (present) => {
