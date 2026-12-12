@@ -36,8 +36,8 @@ import { defaultReportMonth, formatByCat, reportOf } from './monthly-report.js?v
 import { isHangulName } from './user-profile.js?v=2026.11.30-login';
 import { switchDistrictRoster } from './roster-switch.js';
 import { calculateMonthlyFormStats } from './google-form-utils.js';
-import { monthLabel as zoneMonthLabel, presentOf } from './zone-present.js?v=2026.12.10-term';
-import { buildHistory, buildZonePresentationPpt, recordFromStats, tableMonthKeys } from './zone-ppt.js?v=2026.12.11-ctable';
+import { livePresent, monthLabel as zoneMonthLabel, presentOf } from './zone-present.js?v=2026.12.12-evlink';
+import { buildHistory, buildZonePresentationPpt, recordFromStats, reportWithLiveCounts, tableMonthKeys } from './zone-ppt.js?v=2026.12.12-evlink';
 import { ZONE_BASELINE_STATS } from './zone-baseline.js';
 const ADMIN_PIN = '0000';
 let pinInput = '',
@@ -1430,7 +1430,8 @@ function renderPresentPage() {
 }
 
 function openPresentModal(district, month) {
-  const p = presentOf(getMonthlyActivity(district, month));
+  const activity = getMonthlyActivity(district, month);
+  const p = livePresent(presentOf(activity), activity);
   if (!p) return;
   const modal = document.getElementById('present-modal');
   const line = (k, v) => `<p>${k} : ${escapeHtml(v || '')}</p>`;
@@ -1516,12 +1517,12 @@ async function downloadPresentPpt() {
     const picked = presentPick.month === month ? presentPick.set : new Set();
     const zones = ALL_DISTRICTS.map((district) => {
       if (picked.size && !picked.has(district)) return null;
-      const present = presentOf(activityOf(district, month));
+      const present = livePresent(presentOf(activityOf(district, month)), activityOf(district, month));
       if (!present) return null;
       const roster = rosterMembers(district);
       const history = buildHistory({
         statsMonth,
-        reportOf: (key) => reportOf(activityOf(district, key)),
+        reportOf: (key) => reportWithLiveCounts(reportOf(activityOf(district, key)), activityOf(district, key)),
         baseline: ZONE_BASELINE_STATS[district],
         computed: (key) => {
           const rows = (subsByMonth.get(key) || []).filter((r) => (r.구역 || r._pathDistrict) === district && String(r.날짜 || '').startsWith(key));

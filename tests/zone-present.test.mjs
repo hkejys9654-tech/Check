@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildZonePresent, pickPresentMonth, prefillZonePresent, secondSaturday, planLines } from '../js/zone-present.js';
-import { buildHistory, recordFromReport, tableMonthKeys } from '../js/zone-ppt.js';
+import { buildZonePresent, livePresent, pickPresentMonth, prefillZonePresent, secondSaturday, planLines } from '../js/zone-present.js';
+import { buildHistory, recordFromReport, reportWithLiveCounts, tableMonthKeys } from '../js/zone-ppt.js';
 
 test('둘째 토요일', () => {
   assert.equal(secondSaturday('2026-12'), '2026-12-12');
@@ -29,16 +29,21 @@ test('제출 내용 만들기', () => {
   assert.deepEqual(planLines('· 가\n• 나'), ['가', '나']);
 });
 
-test('처음 열면 지난 계획 장소와 전도·심방 이름을 채움', () => {
-  const v = prefillZonePresent({
-    saved: null,
-    previous: { 계획구역모임장소: '교회당', 계획조모임장소: '김레아s 가정' },
-    activity: { 전도: [{ 이름: '가' }, { 이름: '나' }, { 이름: '가' }], 심방: [{ 이름: '다' }] },
-  });
+test('처음 열면 지난 계획 장소를 채움', () => {
+  const v = prefillZonePresent({ saved: null, previous: { 계획구역모임장소: '교회당', 계획조모임장소: '김레아s 가정' }, activity: null });
   assert.equal(v.meet, '교회당');
   assert.equal(v.small, '김레아s 가정');
-  assert.equal(v.ev, '가, 나');
-  assert.equal(v.vi, '다');
+});
+
+test('전도·심방은 늘 최신 명단을 씀 (명단 없으면 예전 글)', () => {
+  const saved = { 구역모임장소: '교회당', 전도: '예전글', 심방: '김대환B' };
+  const live = livePresent(saved, { 전도: [{ 이름: '가' }, { 이름: '나' }, { 이름: '가' }], 심방: [] });
+  assert.equal(live.전도, '가, 나');
+  assert.equal(live.심방, '김대환B');
+  assert.equal(livePresent(null, {}), null);
+  const r = reportWithLiveCounts({ 주일말씀: 20, 전도: 1, 심방: 4 }, { 전도: [{}, {}, {}], 심방: [] });
+  assert.equal(r.전도, 3);
+  assert.equal(r.심방, 4);
 });
 
 test('통계표 달 순서', () => {

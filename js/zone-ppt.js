@@ -40,6 +40,13 @@ export function recordFromReport(r) {
   };
 }
 
+// 월간보고의 전도·심방 수는 낸 뒤에 명단이 늘 수 있어서, 명단이 있으면 명단 수로 바꿉니다.
+export function reportWithLiveCounts(report, activity) {
+  if (!report) return null;
+  const n = (list) => (Array.isArray(list) && list.length ? list.length : null);
+  return { ...report, 전도: n(activity?.전도) ?? report.전도, 심방: n(activity?.심방) ?? report.심방 };
+}
+
 export function recordFromStats(stats, activity) {
   if (!stats) return null;
   // 그달 그 모임 기록이 없으면 0 대신 빈칸으로 둡니다.

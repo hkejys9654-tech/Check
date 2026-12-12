@@ -36,6 +36,14 @@ export function planLines(text) {
     .filter(Boolean);
 }
 
+// 전도·심방은 '월간 총원·전도·심방' 창에 적은 명단을 그대로 씁니다. 명단이 비어 있으면 예전에 적어 낸 글을 씁니다.
+export function livePresent(present, activity) {
+  if (!present) return null;
+  const ev = namesText(activity?.전도);
+  const vi = namesText(activity?.심방);
+  return { ...present, 전도: ev || present.전도 || '', 심방: vi || present.심방 || '' };
+}
+
 export function presentOf(activity) {
   const x = activity?.[ZONE_FIELD];
   return x && typeof x === 'object' ? x : null;
@@ -53,7 +61,7 @@ export function buildZonePresent({ district, presentMonth, values, author = '', 
     활동월: presentMonth,
     구역모임장소: clean(values.meet),
     조모임장소: clean(values.small),
-    전도: clean(values.ev),
+    전도: clean(values.ev), // 제출할 때의 전도·심방 명단 (PPT는 늘 최신 명단을 씀)
     심방: clean(values.vi),
     기타: clean(values.etc),
     계획구역모임장소: clean(values.pmeet),
@@ -71,8 +79,6 @@ export function prefillZonePresent({ saved, previous, activity }) {
     return {
       meet: saved.구역모임장소 || '',
       small: saved.조모임장소 || '',
-      ev: saved.전도 || '',
-      vi: saved.심방 || '',
       etc: saved.기타 || '',
       pmeet: saved.계획구역모임장소 || '',
       psmall: saved.계획조모임장소 || '',
@@ -82,8 +88,6 @@ export function prefillZonePresent({ saved, previous, activity }) {
   return {
     meet: previous?.계획구역모임장소 || '',
     small: previous?.계획조모임장소 || '',
-    ev: namesText(activity?.전도),
-    vi: namesText(activity?.심방),
     etc: '',
     pmeet: previous?.계획구역모임장소 || '',
     psmall: '',
@@ -91,7 +95,7 @@ export function prefillZonePresent({ saved, previous, activity }) {
   };
 }
 
-const FIELDS = ['meet', 'small', 'ev', 'vi', 'etc', 'pmeet', 'psmall', 'plan'];
+const FIELDS = ['meet', 'small', 'etc', 'pmeet', 'psmall', 'plan'];
 
 export function initZonePresent({ root = document, getDistrict, getAuthor = () => '', loadActivity, save, onSaved = () => {} }) {
   const openBtn = root.getElementById('btn-zone-present');
@@ -103,6 +107,16 @@ export function initZonePresent({ root = document, getDistrict, getAuthor = () =
   const input = (key) => root.getElementById(`zp-${key}`);
   let presentMonth = pickPresentMonth();
   let busy = false;
+  let names = { ev: '', vi: '' };
+  const paintNames = () => {
+    const show = (id, text) => {
+      const el = root.getElementById(id);
+      el.textContent = text || '아직 없어요';
+      el.classList.toggle('empty', !text);
+    };
+    show('zp-ev', names.ev);
+    show('zp-vi', names.vi);
+  };
 
   const paintBadge = (present) => {
     const fix = !!present?.수정요청;
@@ -140,6 +154,8 @@ export function initZonePresent({ root = document, getDistrict, getAuthor = () =
     root.getElementById('zp-plan-title').textContent = `${monthLabel(planMonthOf(presentMonth))} 계획사항`;
     root.getElementById('zp-stats-title').textContent = `${monthLabel(prev)} 월간보고에서 자동`;
     FIELDS.forEach((k) => (input(k).value = ''));
+    names = { ev: '', vi: '' };
+    paintNames();
     const fixNote = root.getElementById('zp-fix');
     fixNote.hidden = true;
     submitBtn.disabled = true;
@@ -149,6 +165,8 @@ export function initZonePresent({ root = document, getDistrict, getAuthor = () =
       const saved = presentOf(activity);
       const values = prefillZonePresent({ saved, previous: presentOf(before), activity });
       FIELDS.forEach((k) => (input(k).value = values[k]));
+      names = { ev: namesText(activity?.전도), vi: namesText(activity?.심방) };
+      paintNames();
       if (saved?.수정요청) {
         fixNote.textContent = `관리자 수정 요청: ${saved.수정요청.메모 || ''}`;
         fixNote.hidden = false;
@@ -174,7 +192,7 @@ export function initZonePresent({ root = document, getDistrict, getAuthor = () =
         district,
         presentMonth,
         author: getAuthor(),
-        values: Object.fromEntries(FIELDS.map((k) => [k, input(k).value])),
+        values: { ...Object.fromEntries(FIELDS.map((k) => [k, input(k).value])), ...names },
       });
     } catch (err) {
       alert(err.message);
