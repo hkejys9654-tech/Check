@@ -191,6 +191,18 @@
             padding: 8px 2px;
         }
 
+        /* 날짜는 항상 한 줄 (아이폰에서 두 줄로 꺾이던 문제) */
+        .selector-card input[type="date"] {
+            white-space: nowrap;
+            font-size: min(0.9rem, 3.4vw);
+            letter-spacing: -0.3px;
+        }
+        .selector-card input[type="date"]::-webkit-date-and-time-value {
+            text-align: center;
+            white-space: nowrap;
+            margin: 0;
+        }
+
         main {
             padding: 44px 14px 86px;
         }
@@ -2278,7 +2290,8 @@
             header h1 { font-size: 1.08rem; }
             .brand-icon { width: 42px; height: 42px; border-radius: 50%; }
             .selector-card { grid-template-columns: 0.9fr 1.25fr 1fr; }
-            .selector-card select, .selector-card input[type="date"] { font-size: 0.78rem; }
+            .selector-card select { font-size: 0.78rem; }
+            .selector-card input[type="date"] { font-size: min(0.78rem, 3.3vw); }
             .summary-num, .rate-num { font-size: 1.74rem; }
             .big-action .big-text { font-size: 0.98rem; }
             .category-grid { grid-template-columns: repeat(2, 1fr); }
