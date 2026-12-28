@@ -206,7 +206,7 @@ export function initZonePresent({ root = document, getDistrict, getAuthor = () =
     const memo = root.createElement('input');
     memo.type = 'text';
     memo.className = 'zp-memo';
-    memo.placeholder = kind === 'ev' ? '상황 예: 대집회 참석' : '상황 예: 병원 심방';
+    memo.placeholder = kind === 'ev' ? '상황 (꼭 안 써도 돼요) 예: 대집회 참석' : '상황 (꼭 안 써도 돼요) 예: 병원 심방';
     memo.value = item?.상황 || '';
     box.append(row, memo);
     root.getElementById(LISTS[kind].wrap).appendChild(box);
