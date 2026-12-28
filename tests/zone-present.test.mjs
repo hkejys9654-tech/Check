@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildZoneDraft, buildZonePresent, evangelismText, livePresent, pickPresentMonth, prefillZonePresent, secondSaturday, planLines, visitText } from '../js/zone-present.js';
+import { buildZoneDraft, buildZonePresent, evangelismText, livePresent, needsResubmit, pickPresentMonth, prefillZonePresent, secondSaturday, planLines, visitText } from '../js/zone-present.js';
 import { activityLines, buildHistory, fitActivity, recordFromReport, reportWithLiveCounts, tableMonthKeys } from '../js/zone-ppt.js';
 
 test('둘째 토요일', () => {
@@ -122,4 +122,12 @@ test('사람이 많으면 이어 쓰고, 그래도 넘치면 장을 더 만듦',
   assert.ok(many.every((pg) => pg.size >= 14));
   assert.ok(many.some((pg) => pg.lines[0].text.includes('(계속)')));
   assert.equal(many.at(-1).lines[0].text, '■ 1월 계획사항');
+});
+
+test('낸 뒤 임시저장만 하면 다시 제출 필요', () => {
+  const saved = { 제출일시: '2026-12-10T00:00:00Z' };
+  assert.equal(needsResubmit(saved, { 저장일시: '2026-12-11T00:00:00Z' }), true);
+  assert.equal(needsResubmit(saved, { 저장일시: '2026-12-09T00:00:00Z' }), false);
+  assert.equal(needsResubmit(saved, null), false);
+  assert.equal(needsResubmit(null, { 저장일시: '2026-12-11T00:00:00Z' }), false);
 });

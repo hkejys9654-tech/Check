@@ -6,6 +6,7 @@ import { localMonthKey, shiftMonthKey } from './date-utils.js';
 const AUTHOR_KEY = 'guAttendance_reportAuthor_v1';
 const LEGACY_FORM_KEY = 'guAttendance_googleForm_v1';
 export const REPORT_FIELD = '월간보고';
+const FUTURE_TEXT = '아직 오지 않은 달이에요. 보고할 월을 다시 골라주세요.';
 
 // 1~10일에는 지난달 보고를, 그 뒤에는 이번 달 보고를 기본으로 보여줍니다.
 export function defaultReportMonth(today = new Date()) {
@@ -32,6 +33,7 @@ export function buildMonthlyReport({ district, month, author, stats, evangelism,
   const vi = nonNegativeInt(visits);
   if (!district) throw new Error('구역을 확인해주세요.');
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(String(month || ''))) throw new Error('보고할 월을 선택해주세요.');
+  if (month > localMonthKey(now)) throw new Error(FUTURE_TEXT);
   if (!String(author || '').trim()) throw new Error('작성자 이름을 입력해주세요.');
   if (ev === null) throw new Error('전도 인원 수를 확인해주세요.');
   if (vi === null) throw new Error('심방 인원 수를 확인해주세요.');
@@ -124,7 +126,9 @@ export function initMonthlyReport({ root = document, storage = localStorage, get
     if (!lastReport) return { month: lastMonth, report: null };
     return { month: thisMonth, report: reportOf(await loadActivity(getDistrict(), thisMonth)) };
   }
+  let pickedDay = '';
   async function refresh() {
+    pickedDay = new Date().toDateString();
     let month = currentMonth;
     try {
       const picked = await pickMonth();
@@ -148,6 +152,12 @@ export function initMonthlyReport({ root = document, storage = localStorage, get
     return wrap;
   };
 
+  // 명단에 이름이 있으면 그 수로 고정합니다. (구역발표 PPT도 명단 수를 쓰므로 숫자가 서로 달라지지 않게)
+  const lockCount = (el, count) => {
+    el.readOnly = count > 0;
+    if (count > 0) el.value = count;
+  };
+
   async function loadPreview() {
     const myRevision = ++revision;
     const district = getDistrict();
@@ -158,6 +168,15 @@ export function initMonthlyReport({ root = document, storage = localStorage, get
     evInput.value = '';
     viInput.value = '';
     title.textContent = `${district} · ${month ? `${month.slice(0, 4)}년 ${monthLabel(month)}` : ''} 보고`;
+    lockCount(evInput, 0);
+    lockCount(viInput, 0);
+    if (month > localMonthKey()) {
+      evHint.textContent = '';
+      viHint.textContent = '';
+      setBusy(false);
+      setStatus(FUTURE_TEXT, true);
+      return;
+    }
     setBusy(true, '숫자 불러오는 중…');
     setStatus('저장된 출석 기록으로 숫자를 계산하고 있어요…');
     try {
@@ -179,9 +198,12 @@ export function initMonthlyReport({ root = document, storage = localStorage, get
       viInput.value = existing ? existing.심방 : stats.visits;
       evHint.textContent = `월간 기록에 적은 이름 ${stats.evangelism}명`;
       viHint.textContent = `월간 기록에 적은 이름 ${stats.visits}명`;
+      lockCount(evInput, stats.evangelism);
+      lockCount(viInput, stats.visits);
+      const locked = evInput.readOnly && viInput.readOnly;
       setStatus(existing
         ? `이미 제출했어요 (${new Date(existing.제출일시).toLocaleDateString('ko-KR')}). 다시 제출하면 새 숫자로 바뀌어요.`
-        : '숫자를 확인하고 제출하기를 눌러주세요. 전도·심방은 직접 고칠 수 있어요.');
+        : `숫자를 확인하고 제출하기를 눌러주세요.${locked ? '' : ' 전도·심방은 직접 고칠 수 있어요.'}`);
     } catch (err) {
       if (myRevision !== revision) return;
       console.warn('monthly report preview failed', err);
@@ -194,7 +216,9 @@ export function initMonthlyReport({ root = document, storage = localStorage, get
   // 창이 열려 있는 동안 뒤 화면이 같이 움직이지 않게 잠급니다.
   new MutationObserver(() => root.body.classList.toggle('report-open', modal.classList.contains('show')))
     .observe(modal, { attributes: true, attributeFilter: ['class'] });
-  openBtn.addEventListener('click', () => {
+  openBtn.addEventListener('click', async () => {
+    if (pickedDay !== new Date().toDateString()) await refresh(); // 앱을 켜둔 채 날이 바뀐 경우
+    monthInput.max = localMonthKey();
     monthInput.value = currentMonth;
     modal.classList.add('show');
     loadPreview();

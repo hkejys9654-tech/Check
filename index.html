@@ -2446,6 +2446,14 @@
         .zp-btns .btn-save { margin: 0; }
         .zp-draft { border: 2px solid #23a58d; background: #fff; color: #1d8a76; border-radius: 14px; font-weight: 900; font-size: 1rem; }
         .zp-card[hidden] { display: none; }
+        .zp-ask { position: fixed; inset: 0; z-index: 5; display: grid; place-items: center; padding: 24px; background: rgba(20, 45, 48, .45); }
+        .zp-ask[hidden] { display: none; }
+        .zp-ask-box { display: grid; gap: 9px; width: 100%; max-width: 320px; padding: 20px 18px 14px; background: #fff; border-radius: 18px; text-align: center; }
+        .zp-ask-box b { margin-bottom: 6px; font-size: 1.05rem; font-weight: 950; color: var(--navy); }
+        .zp-ask-box .btn-save { margin: 0; }
+        .zp-ask-box .zp-draft { padding: 13px 0; }
+        .zp-ask-drop { padding: 11px 0; border: 0; background: transparent; color: #d04545; font-weight: 850; font-size: .92rem; }
+        .monthly-report-counts input[readonly] { background: #eef3f3; color: #4d6a6e; }
         /* 확대·축소 없이 위아래로만 (두 번 톡 확대도 막음) */
         html, body { touch-action: pan-x pan-y; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
         button, a, input, select, textarea, label { touch-action: manipulation; }
@@ -2733,6 +2741,14 @@
         <div class="zp-btns">
             <button class="zp-draft" id="btn-zone-draft" type="button">임시저장</button>
             <button class="btn-save" id="btn-zone-save" type="button">제출</button>
+        </div>
+    </div>
+    <div class="zp-ask" id="zp-ask" hidden>
+        <div class="zp-ask-box" role="alertdialog" aria-labelledby="zp-ask-title">
+            <b id="zp-ask-title">저장 안 한 내용이 있어요</b>
+            <button class="btn-save" id="zp-ask-save" type="button">임시저장하고 닫기</button>
+            <button class="zp-draft" id="zp-ask-stay" type="button">계속 쓰기</button>
+            <button class="zp-ask-drop" id="zp-ask-drop" type="button">저장 안 하고 닫기</button>
         </div>
     </div>
 </div>
@@ -3026,6 +3042,6 @@
 
 <div class="prayer-capture-root" id="prayer-capture-root"></div>
 
-<script type="module" src="./js/index-app.js?v=2026.12.28-opt"></script>
+<script type="module" src="./js/index-app.js?v=2026.12.28-qa"></script>
 </body>
 </html>

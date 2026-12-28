@@ -40,3 +40,9 @@ test('회별 문구와 보고 읽기', () => {
   assert.equal(reportOf(null), null);
   assert.equal(reportOf({ 월간보고: { 전도: 1 } }).전도, 1);
 });
+
+test('아직 오지 않은 달은 보고할 수 없다', () => {
+  const base = { district: '11구역', author: '강지승', stats, evangelism: 1, visits: 1, now: new Date(2026, 11, 28) };
+  assert.throws(() => buildMonthlyReport({ ...base, month: '2027-03' }), /오지 않은/);
+  assert.equal(buildMonthlyReport({ ...base, month: '2026-12' }).월, '2026-12');
+});

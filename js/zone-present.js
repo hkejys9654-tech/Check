@@ -95,6 +95,11 @@ export function draftOf(activity) {
   return x && typeof x === 'object' ? x : null;
 }
 
+// 낸 뒤에 고쳐서 임시저장만 한 상태 (관리자에게는 아직 예전 내용이 보임)
+export function needsResubmit(saved, draft) {
+  return !!saved && !!draft && String(draft.저장일시 || '') > String(saved.제출일시 || '');
+}
+
 function contentOf(district, presentMonth, values, author) {
   return {
     구역: district,
@@ -178,6 +183,9 @@ export function initZonePresent({ root = document, getDistrict, getAuthor = () =
   const input = (key) => root.getElementById(`zp-${key}`);
   let presentMonth = pickPresentMonth();
   let busy = false;
+  // 입력창을 연 순간의 달. 창을 켜둔 채 달이 바뀌어도 쓰던 달에 저장합니다.
+  let formMonth = presentMonth;
+  let cleanMark = null; // 마지막으로 불러오거나 저장한 상태 (안 저장한 글이 있는지 비교용)
   // 화면을 열 때의 전도·심방 명단. 저장할 때 내가 바꾼 부분만 서버 최신 명단에 합칩니다.
   let baseline = { 전도: [], 심방: [] };
 
@@ -212,6 +220,30 @@ export function initZonePresent({ root = document, getDistrict, getAuthor = () =
     root.getElementById(LISTS[kind].wrap).appendChild(box);
     if (!item) row.querySelector('.zp-in-name').focus();
   }
+  const rowsOf = (kind) => Array.from(root.getElementById(LISTS[kind].wrap).children);
+  // 새로 추가한 줄에 적은 값 (이름·인도자/날짜·상황)
+  const typedOf = (box) => ({
+    name: clean(box.querySelector('.zp-in-name')?.value),
+    sub: clean(box.querySelector('.zp-in-sub')?.value),
+    memo: clean(box.querySelector('.zp-memo')?.value),
+  });
+  const hasText = (kind, t) => !!(t.name || t.memo || (kind === 'ev' && t.sub)); // 심방 날짜는 저절로 채워지므로 뺍니다.
+  // 이름 없이 상황이나 인도자만 적은 줄
+  function namelessRow() {
+    for (const kind of ['ev', 'vi']) {
+      const box = rowsOf(kind).find((x) => !x.dataset.item && !typedOf(x).name && hasText(kind, typedOf(x)));
+      if (box) return box;
+    }
+    return null;
+  }
+  const formMark = () => JSON.stringify([
+    FIELDS.map((k) => input(k).value),
+    ...['ev', 'vi'].map((kind) => rowsOf(kind)
+      .map((box) => (box.dataset.item ? [box.dataset.item, typedOf(box).memo] : hasText(kind, typedOf(box)) ? typedOf(box) : null))
+      .filter(Boolean)),
+  ]);
+  const isDirty = () => cleanMark !== null && formMark() !== cleanMark;
+
   function collectList(kind) {
     return Array.from(root.getElementById(LISTS[kind].wrap).children)
       .map((box) => {
@@ -247,9 +279,10 @@ export function initZonePresent({ root = document, getDistrict, getAuthor = () =
   const paintBadge = (present, draft) => {
     const fix = !!present?.수정요청;
     label.textContent = `${monthLabel(presentMonth)} 구역발표`;
-    badge.textContent = fix ? '수정 요청' : present ? '제출 완료' : draft ? '임시저장' : '미제출';
-    badge.classList.toggle('done', !!present && !fix);
-    badge.classList.toggle('fix', fix);
+    const again = needsResubmit(present, draft);
+    badge.textContent = fix ? '수정 요청' : again ? '다시 제출 필요' : present ? '제출 완료' : draft ? '임시저장' : '미제출';
+    badge.classList.toggle('done', !!present && !fix && !again);
+    badge.classList.toggle('fix', fix || again);
   };
 
   const paintStats = (report) => {
@@ -275,10 +308,14 @@ export function initZonePresent({ root = document, getDistrict, getAuthor = () =
 
   async function open() {
     const district = getDistrict();
-    const prev = shiftMonthKey(presentMonth, -1);
-    root.getElementById('zone-present-title').textContent = `${monthLabel(presentMonth)} 구역발표`;
-    root.getElementById('zp-act-title').textContent = `${monthLabel(presentMonth)} 활동사항`;
-    root.getElementById('zp-plan-title').textContent = `${monthLabel(planMonthOf(presentMonth))} 계획사항`;
+    presentMonth = pickPresentMonth(); // 앱을 켜둔 채 달이 바뀌었을 수 있어서 열 때마다 다시 봅니다.
+    formMonth = presentMonth;
+    cleanMark = null;
+    label.textContent = `${monthLabel(formMonth)} 구역발표`;
+    const prev = shiftMonthKey(formMonth, -1);
+    root.getElementById('zone-present-title').textContent = `${monthLabel(formMonth)} 구역발표`;
+    root.getElementById('zp-act-title').textContent = `${monthLabel(formMonth)} 활동사항`;
+    root.getElementById('zp-plan-title').textContent = `${monthLabel(planMonthOf(formMonth))} 계획사항`;
     root.getElementById('zp-stats-title').textContent = `${monthLabel(prev)} 월간보고에서 자동`;
     FIELDS.forEach((k) => (input(k).value = ''));
     paintLists(null);
@@ -288,7 +325,7 @@ export function initZonePresent({ root = document, getDistrict, getAuthor = () =
     draftBtn.disabled = true;
     modal.classList.add('show');
     try {
-      const [activity, before] = await Promise.all([loadActivity(district, presentMonth), loadActivity(district, prev)]);
+      const [activity, before] = await Promise.all([loadActivity(district, formMonth), loadActivity(district, prev)]);
       const saved = presentOf(activity);
       const values = prefillZonePresent({ saved, draft: draftOf(activity), previous: presentOf(before) });
       FIELDS.forEach((k) => (input(k).value = values[k]));
@@ -299,8 +336,13 @@ export function initZonePresent({ root = document, getDistrict, getAuthor = () =
       }
       paintStats(before?.월간보고 || null);
       submitBtn.textContent = saved ? '다시 제출' : '제출';
+      paintBadge(saved, draftOf(activity));
+      cleanMark = formMark();
     } catch {
-      paintStats(null);
+      // 못 불러온 빈 화면에서 저장하면 전에 쓴 글이 지워지므로 창을 닫습니다.
+      modal.classList.remove('show');
+      alert('불러오지 못했어요. 인터넷을 확인하고 다시 눌러주세요.');
+      return;
     }
     submitBtn.disabled = false;
     draftBtn.disabled = false;
@@ -308,12 +350,7 @@ export function initZonePresent({ root = document, getDistrict, getAuthor = () =
 
   // 전도·심방 명단을 서버 최신 명단과 합칩니다 ('전도·심방 입력' 창과 같은 명단)
   async function mergedLists(district) {
-    let latest = null;
-    try {
-      latest = await loadActivity(district, presentMonth);
-    } catch {
-      latest = null;
-    }
+    const latest = await loadActivity(district, formMonth);
     const serverEv = Array.isArray(latest?.전도) ? latest.전도 : baseline.전도;
     const serverVi = Array.isArray(latest?.심방) ? latest.심방 : baseline.심방;
     return {
@@ -323,10 +360,16 @@ export function initZonePresent({ root = document, getDistrict, getAuthor = () =
   }
 
   async function store(asDraft) {
-    if (busy) return;
+    if (busy) return false;
     if (navigator.onLine === false) {
       alert('인터넷 연결 후 다시 눌러주세요.');
-      return;
+      return false;
+    }
+    const nameless = namelessRow();
+    if (nameless) {
+      alert('이름을 적어주세요.');
+      nameless.querySelector('.zp-in-name').focus();
+      return false;
     }
     const district = getDistrict();
     const values = Object.fromEntries(FIELDS.map((k) => [k, input(k).value]));
@@ -335,14 +378,14 @@ export function initZonePresent({ root = document, getDistrict, getAuthor = () =
     try {
       const args = {
         district,
-        presentMonth,
+        presentMonth: formMonth,
         author: getAuthor(),
         values: { ...values, ev: namesText(lists.전도), vi: namesText(lists.심방) },
       };
       data = asDraft ? buildZoneDraft(args) : buildZonePresent(args);
     } catch (err) {
       alert(err.message);
-      return;
+      return false;
     }
     busy = true;
     submitBtn.disabled = true;
@@ -352,19 +395,23 @@ export function initZonePresent({ root = document, getDistrict, getAuthor = () =
       const payload = asDraft
         ? { [DRAFT_FIELD]: data, ...merged }
         : { [ZONE_FIELD]: data, [DRAFT_FIELD]: null, ...merged };
-      await save(district, presentMonth, payload);
-      const activity = await loadActivity(district, presentMonth).catch(() => null);
+      await save(district, formMonth, payload);
+      const activity = await loadActivity(district, formMonth).catch(() => null);
       paintBadge(asDraft ? presentOf(activity) : data, asDraft ? data : null);
       if (asDraft) {
         paintLists(activity || merged);
-        alert('임시저장했어요.');
+        cleanMark = formMark();
+        alert(needsResubmit(presentOf(activity), data) ? '임시저장했어요. 다시 제출해야 바뀌어요.' : '임시저장했어요.');
       } else {
+        cleanMark = null;
         modal.classList.remove('show');
         alert('제출했어요.');
       }
       onSaved();
+      return true;
     } catch (err) {
       alert((asDraft ? '저장하지 못했어요: ' : '제출하지 못했어요: ') + err.message);
+      return false;
     } finally {
       busy = false;
       submitBtn.disabled = false;
@@ -374,6 +421,38 @@ export function initZonePresent({ root = document, getDistrict, getAuthor = () =
 
   new MutationObserver(() => root.body.classList.toggle('report-open', modal.classList.contains('show')))
     .observe(modal, { attributes: true, attributeFilter: ['class'] });
+
+  // ── 저장 안 하고 닫을 때 물어보기 ──
+  const ask = root.getElementById('zp-ask');
+  const closeAsk = () => (ask.hidden = true);
+  const closeForm = () => {
+    closeAsk();
+    cleanMark = null;
+    modal.classList.remove('show');
+  };
+  const holdClose = (event) => {
+    if (busy) {
+      event.stopPropagation(); // 저장하는 중에는 닫지 않습니다.
+      return;
+    }
+    if (!isDirty()) return;
+    event.preventDefault();
+    event.stopPropagation();
+    ask.hidden = false;
+  };
+  modal.addEventListener('click', (event) => {
+    if (event.target === modal || event.target.closest?.('.close-modal')) holdClose(event);
+  }, true);
+  window.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && modal.classList.contains('show')) holdClose(event);
+  }, true);
+  root.getElementById('zp-ask-save').addEventListener('click', async () => {
+    closeAsk();
+    if (await store(true)) closeForm();
+  });
+  root.getElementById('zp-ask-drop').addEventListener('click', closeForm);
+  root.getElementById('zp-ask-stay').addEventListener('click', closeAsk);
+
   openBtn.addEventListener('click', open);
   submitBtn.addEventListener('click', () => store(false));
   draftBtn.addEventListener('click', () => store(true));
