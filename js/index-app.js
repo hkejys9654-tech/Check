@@ -70,7 +70,7 @@ const STORAGE_KEY_GLOBAL_NOTICE = 'guAttendance_globalNoticeSeen';
 const STORAGE_KEY_SERVER_SYNCED_DISTRICTS = 'guAttendance_serverSyncedDistricts_v1';
 const STORAGE_KEY_PENDING_ATTENDANCE = 'guAttendance_pendingServerWrites_v1';
 const STORAGE_KEY_VOLUNTEER_STATE = 'guVolunteer_state_v1';
-const APP_VERSION = '2026.09.05-reliability-modules';
+const APP_VERSION = '2026.12.28-zone-present';
 const SILENT_UPDATE_VERSION = '2026.06.11-admin-auto-sync-save-all-merge';
 const TYPE_CLASS = { 주일말씀: 'sunday', 수요말씀: 'wednesday', 구역모임: 'gathering' };
 const TYPE_BG = { 주일말씀: '#fdedec', 수요말씀: '#f5eef8', 구역모임: '#eef5fc' };
@@ -3551,11 +3551,11 @@ function openStats() {
 
 function showUpdateNotice() {
   if (localStorage.getItem(STORAGE_KEY_UPDATE_NOTICE) === APP_VERSION) return;
-  localStorage.setItem(STORAGE_KEY_UPDATE_NOTICE, APP_VERSION);
   setTimeout(() => document.getElementById('update-modal').classList.add('show'), 350);
 }
 
 function confirmUpdateNotice() {
+  localStorage.setItem(STORAGE_KEY_UPDATE_NOTICE, APP_VERSION); // 확인을 눌러야 다시 안 뜹니다.
   document.getElementById('update-modal').classList.remove('show');
 }
 

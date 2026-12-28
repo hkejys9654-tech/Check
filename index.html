@@ -2446,6 +2446,8 @@
         .zp-btns .btn-save { margin: 0; }
         .zp-draft { border: 2px solid #23a58d; background: #fff; color: #1d8a76; border-radius: 14px; font-weight: 900; font-size: 1rem; }
         .zp-card[hidden] { display: none; }
+        #update-modal .update-item-title { font-size: 1rem; }
+        #update-modal .update-item-text { font-size: .9rem; word-break: keep-all; }
         .zp-ask { position: fixed; inset: 0; z-index: 5; display: grid; place-items: center; padding: 24px; background: rgba(20, 45, 48, .45); }
         .zp-ask[hidden] { display: none; }
         .zp-ask-box { display: grid; gap: 9px; width: 100%; max-width: 320px; padding: 20px 18px 14px; background: #fff; border-radius: 18px; text-align: center; }
@@ -2797,43 +2799,39 @@
     </div>
 </div>
 
-<div class="modal" id="update-modal">
+<div class="modal" id="update-modal" data-locked="true">
     <div class="modal-content update-modal-content">
         <div class="update-hero">
-            <div class="update-badge">새로운 업데이트</div>
-            <div style="margin-top:10px;background:#f2f6f6;border-radius:12px;padding:10px 12px;color:#678486;font-size:.77rem;font-weight:850;line-height:1.5;">
-                출석 화면에서 비활성 인원을 회색으로 확인하고, 이름 옆 버튼으로 바로 비활성화·복구할 수 있습니다.
-            </div>
-            <h2>총원 · 전도 · 심방 기능 추가</h2>
-            <p>월별 현황을 입력하고, 총원은 관리자 확인 후 공식 통계에 반영됩니다.</p>
+            <div class="update-badge">업데이트</div>
+            <h2>구역발표가 새로워졌어요</h2>
         </div>
         <div class="update-body">
             <div class="update-item">
                 <div class="update-item-mark">1</div>
                 <div>
-                    <div class="update-item-title">월별 총원 입력</div>
-                    <div class="update-item-text">구역장이 총원을 입력하면 관리자에게 확인대기로 표시됩니다.</div>
+                    <div class="update-item-title">구역발표 칸이 늘었어요</div>
+                    <div class="update-item-text">전도·심방은 한 분씩 적고, 성도 근황과 심방·전도 계획도 따로 적을 수 있어요.</div>
                 </div>
             </div>
             <div class="update-item">
                 <div class="update-item-mark">2</div>
                 <div>
-                    <div class="update-item-title">전도 기록</div>
-                    <div class="update-item-text">전도 대상자의 이름과 인도자를 월별로 기록할 수 있습니다.</div>
+                    <div class="update-item-title">전도·심방은 한 번만 입력</div>
+                    <div class="update-item-text">메인 화면에 입력하면 구역발표에도 자동으로 들어가요.</div>
                 </div>
             </div>
             <div class="update-item">
                 <div class="update-item-mark">3</div>
                 <div>
-                    <div class="update-item-title">심방 기록</div>
-                    <div class="update-item-text">심방 대상자의 이름과 날짜를 월별로 기록할 수 있습니다.</div>
+                    <div class="update-item-title">임시저장</div>
+                    <div class="update-item-text">쓰다가 저장해 두고 나중에 이어 쓸 수 있어요. 다 쓰면 꼭 제출을 눌러주세요.</div>
                 </div>
             </div>
             <div class="update-item">
                 <div class="update-item-mark">4</div>
                 <div>
-                    <div class="update-item-title">관리자 최종 확정</div>
-                    <div class="update-item-text">총원 변경 이력은 남겨두고, 관리자가 최종 확정한 총원을 공식 통계 기준으로 사용합니다.</div>
+                    <div class="update-item-title">'장소'가 '주관'으로 바뀌었어요</div>
+                    <div class="update-item-text">모임을 맡은 가정을 적어주세요. 예: 홍길동B 가정</div>
                 </div>
             </div>
             <button class="btn-save" id="btn-update-confirm" type="button" style="margin-top:14px;">확인했어요</button>
@@ -3042,6 +3040,6 @@
 
 <div class="prayer-capture-root" id="prayer-capture-root"></div>
 
-<script type="module" src="./js/index-app.js?v=2026.12.28-host"></script>
+<script type="module" src="./js/index-app.js?v=2026.12.28-notice"></script>
 </body>
 </html>
