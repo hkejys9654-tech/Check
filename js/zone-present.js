@@ -3,9 +3,10 @@
 // 구역장은 글만 적어 제출하고, PPT는 관리자 화면에서 전 구역을 한 파일로 만듭니다.
 // 저장 위치: monthlyActivities/{구역}/months/{발표월} 문서의 `구역발표` 필드.
 import { shiftMonthKey, localMonthKey } from './date-utils.js';
+import { evangelismKey, mergeList, visitKey } from './merge-utils.js?v=2026.11.30-sync';
 
 export const ZONE_FIELD = '구역발표';
-export const PLAN_LINES = 3;
+export const DRAFT_FIELD = '구역발표임시';
 
 export function secondSaturday(monthKey) {
   const [y, m] = monthKey.split('-').map(Number);
@@ -29,6 +30,37 @@ export function namesText(list) {
   return [...new Set(names)].join(', ');
 }
 
+// 12/17 처럼 짧게
+export const shortDate = (date) => {
+  const m = String(date || '').match(/^\d{4}-(\d{2})-(\d{2})$/);
+  return m ? `${Number(m[1])}/${Number(m[2])}` : '';
+};
+
+// 전도: 홍길동(김철수D), 박영수
+export function evangelismText(list) {
+  const seen = new Set();
+  return (Array.isArray(list) ? list : [])
+    .map((x) => ({ name: clean(x?.이름), guide: clean(x?.인도자) }))
+    .filter((x) => x.name && !seen.has(x.name) && seen.add(x.name))
+    .map((x) => (x.guide ? `${x.name}(${x.guide})` : x.name))
+    .join(', ');
+}
+
+// 심방: 같은 날은 묶어서 이민호B, 정수진S(12/17)
+export function visitText(list) {
+  const groups = [];
+  (Array.isArray(list) ? list : []).forEach((x) => {
+    const name = clean(x?.이름);
+    if (!name) return;
+    const date = shortDate(x?.날짜);
+    const last = groups[groups.length - 1];
+    if (last && last.date === date) last.names.push(name);
+    else groups.push({ date, names: [name] });
+  });
+  return groups.map((g) => g.names.join(', ') + (g.date ? `(${g.date})` : '')).join(', ');
+}
+
+// 여러 줄 글 → 줄 목록 (앞의 -·• 는 뗌)
 export function planLines(text) {
   return String(text ?? '')
     .split('\n')
@@ -36,11 +68,13 @@ export function planLines(text) {
     .filter(Boolean);
 }
 
-// 전도·심방은 '월간 총원·전도·심방' 창에 적은 명단을 그대로 씁니다. 명단이 비어 있으면 예전에 적어 낸 글을 씁니다.
+const multi = (v) => planLines(Array.isArray(v) ? v.join('\n') : v).join('\n');
+
+// 전도·심방은 명단을 그대로 씁니다. 명단이 비어 있으면 예전에 적어 낸 글을 씁니다.
 export function livePresent(present, activity) {
   if (!present) return null;
-  const ev = namesText(activity?.전도);
-  const vi = namesText(activity?.심방);
+  const ev = evangelismText(activity?.전도);
+  const vi = visitText(activity?.심방);
   return { ...present, 전도: ev || present.전도 || '', 심방: vi || present.심방 || '' };
 }
 
@@ -49,12 +83,12 @@ export function presentOf(activity) {
   return x && typeof x === 'object' ? x : null;
 }
 
-export function buildZonePresent({ district, presentMonth, values, author = '', now = new Date() }) {
-  if (!district) throw new Error('구역을 확인해주세요.');
-  const plans = planLines(values.plan);
-  if (plans.length > PLAN_LINES) throw new Error(`계획은 ${PLAN_LINES}줄까지만 들어가요.`);
-  if (!clean(values.meet)) throw new Error(`${monthLabel(presentMonth)} 구역모임 장소를 적어주세요.`);
-  if (!clean(values.pmeet)) throw new Error(`${monthLabel(planMonthOf(presentMonth))} 구역모임 장소를 적어주세요.`);
+export function draftOf(activity) {
+  const x = activity?.[DRAFT_FIELD];
+  return x && typeof x === 'object' ? x : null;
+}
+
+function contentOf(district, presentMonth, values, author) {
   return {
     구역: district,
     발표월: presentMonth,
@@ -62,40 +96,74 @@ export function buildZonePresent({ district, presentMonth, values, author = '', 
     구역모임장소: clean(values.meet),
     조모임장소: clean(values.small),
     전도: clean(values.ev), // 제출할 때의 전도·심방 명단 (PPT는 늘 최신 명단을 씀)
+    전도메모: multi(values.evNote),
     심방: clean(values.vi),
-    기타: clean(values.etc),
+    심방메모: multi(values.viNote),
+    근황: multi(values.news),
+    기타: multi(values.etc),
     계획구역모임장소: clean(values.pmeet),
     계획조모임장소: clean(values.psmall),
-    계획: plans,
+    계획심방: multi(values.pvisit),
+    계획전도: multi(values.pev),
+    계획: planLines(values.plan),
     작성자: clean(author),
+    schemaVersion: 2,
+  };
+}
+
+export function buildZonePresent({ district, presentMonth, values, author = '', now = new Date() }) {
+  if (!district) throw new Error('구역을 확인해주세요.');
+  if (!clean(values.meet)) throw new Error(`${monthLabel(presentMonth)} 구역모임 장소를 적어주세요.`);
+  if (!clean(values.pmeet)) throw new Error(`${monthLabel(planMonthOf(presentMonth))} 구역모임 장소를 적어주세요.`);
+  return {
+    ...contentOf(district, presentMonth, values, author),
     제출일시: now.toISOString(),
     수정요청: null, // 다시 내면 관리자 수정 요청을 지웁니다.
   };
 }
 
-// 처음 열 때: 장소는 지난달에 적은 계획에서, 전도·심방은 그달 입력한 명단에서 가져옵니다.
-export function prefillZonePresent({ saved, previous, activity }) {
-  if (saved) {
-    return {
-      meet: saved.구역모임장소 || '',
-      small: saved.조모임장소 || '',
-      etc: saved.기타 || '',
-      pmeet: saved.계획구역모임장소 || '',
-      psmall: saved.계획조모임장소 || '',
-      plan: (saved.계획 || []).join('\n'),
-    };
-  }
+// 임시저장: 빈 칸이 있어도 저장. 관리자 화면에는 안 보입니다.
+export function buildZoneDraft({ district, presentMonth, values, author = '', now = new Date() }) {
+  if (!district) throw new Error('구역을 확인해주세요.');
+  return { ...contentOf(district, presentMonth, values, author), 저장일시: now.toISOString() };
+}
+
+const valuesOf = (x) => ({
+  meet: x.구역모임장소 || '',
+  small: x.조모임장소 || '',
+  evNote: x.전도메모 || '',
+  viNote: x.심방메모 || '',
+  news: x.근황 || '',
+  etc: x.기타 || '',
+  pmeet: x.계획구역모임장소 || '',
+  psmall: x.계획조모임장소 || '',
+  pvisit: x.계획심방 || '',
+  pev: x.계획전도 || '',
+  plan: (x.계획 || []).join('\n'),
+});
+
+// 처음 열 때: 임시저장이 더 최근이면 그걸, 아니면 제출한 내용을. 둘 다 없으면 지난달 계획 장소를.
+export function prefillZonePresent({ saved, draft, previous }) {
+  const useDraft = draft && (!saved || String(draft.저장일시 || '') > String(saved.제출일시 || ''));
+  if (useDraft) return valuesOf(draft);
+  if (saved) return valuesOf(saved);
   return {
+    ...valuesOf({}),
     meet: previous?.계획구역모임장소 || '',
     small: previous?.계획조모임장소 || '',
-    etc: '',
     pmeet: previous?.계획구역모임장소 || '',
-    psmall: '',
-    plan: '',
   };
 }
 
-const FIELDS = ['meet', 'small', 'etc', 'pmeet', 'psmall', 'plan'];
+const FIELDS = ['meet', 'small', 'evNote', 'viNote', 'news', 'etc', 'pmeet', 'psmall', 'pvisit', 'pev', 'plan'];
+const ID = { evNote: 'ev-note', viNote: 'vi-note' };
+
+const escapeHtml = (v) =>
+  String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const todayKey = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
 
 export function initZonePresent({ root = document, getDistrict, getAuthor = () => '', loadActivity, save, onSaved = () => {} }) {
   const openBtn = root.getElementById('btn-zone-present');
@@ -104,26 +172,65 @@ export function initZonePresent({ root = document, getDistrict, getAuthor = () =
   const label = root.getElementById('zone-present-label');
   const badge = root.getElementById('zone-present-badge');
   const submitBtn = root.getElementById('btn-zone-save');
-  const input = (key) => root.getElementById(`zp-${key}`);
+  const draftBtn = root.getElementById('btn-zone-draft');
+  const input = (key) => root.getElementById(`zp-${ID[key] || key}`);
   let presentMonth = pickPresentMonth();
   let busy = false;
-  let names = { ev: '', vi: '' };
-  const paintNames = () => {
-    // 명단이 있을 때만 보여줍니다.
-    const show = (id, text) => {
-      const el = root.getElementById(id);
-      el.textContent = text;
-      el.parentNode.hidden = !text;
-    };
-    show('zp-ev', names.ev);
-    show('zp-vi', names.vi);
-    root.getElementById('zp-auto').hidden = !names.ev && !names.vi;
-  };
+  // 화면을 열 때의 전도·심방 명단. 저장할 때 내가 바꾼 부분만 서버 최신 명단에 합칩니다.
+  let baseline = { 전도: [], 심방: [] };
 
-  const paintBadge = (present) => {
+  // ── 전도·심방 줄 ──
+  const LISTS = {
+    ev: { wrap: 'zp-ev-rows', sub: (x) => x.인도자 || '', key: evangelismKey },
+    vi: { wrap: 'zp-vi-rows', sub: (x) => shortDate(x.날짜), key: visitKey },
+  };
+  function addFixedRow(kind, item) {
+    const row = root.createElement('div');
+    row.className = 'zp-row';
+    row.dataset.item = JSON.stringify(item);
+    const sub = LISTS[kind].sub(item);
+    row.innerHTML = `<span class="zp-name">${escapeHtml(item.이름)}</span>${sub ? `<span class="zp-sub">${escapeHtml(sub)}</span>` : ''}<button class="zp-x" type="button" aria-label="빼기">✕</button>`;
+    row.querySelector('.zp-x').addEventListener('click', () => row.remove());
+    root.getElementById(LISTS[kind].wrap).appendChild(row);
+  }
+  function addEditRow(kind) {
+    const row = root.createElement('div');
+    row.className = 'zp-row zp-edit';
+    row.innerHTML = kind === 'ev'
+      ? '<input class="zp-in-name" type="text" placeholder="예: 홍길동"><input class="zp-in-sub" type="text" placeholder="인도자 예: 김철수D"><button class="zp-x" type="button" aria-label="빼기">✕</button>'
+      : `<input class="zp-in-name" type="text" placeholder="예: 홍길동B"><input class="zp-in-sub" type="date" value="${todayKey()}"><button class="zp-x" type="button" aria-label="빼기">✕</button>`;
+    row.querySelector('.zp-x').addEventListener('click', () => row.remove());
+    root.getElementById(LISTS[kind].wrap).appendChild(row);
+    row.querySelector('.zp-in-name').focus();
+  }
+  function collectList(kind) {
+    return Array.from(root.getElementById(LISTS[kind].wrap).children)
+      .map((row) => {
+        if (row.dataset.item) return JSON.parse(row.dataset.item);
+        const name = clean(row.querySelector('.zp-in-name').value);
+        const sub = clean(row.querySelector('.zp-in-sub').value);
+        if (!name) return null;
+        return kind === 'ev' ? { 이름: name, 인도자: sub } : { 이름: name, 날짜: sub };
+      })
+      .filter(Boolean);
+  }
+  function paintLists(activity) {
+    baseline = {
+      전도: Array.isArray(activity?.전도) ? activity.전도.map((v) => ({ ...v })) : [],
+      심방: Array.isArray(activity?.심방) ? activity.심방.map((v) => ({ ...v })) : [],
+    };
+    root.getElementById('zp-ev-rows').innerHTML = '';
+    root.getElementById('zp-vi-rows').innerHTML = '';
+    baseline.전도.filter((x) => x?.이름).forEach((x) => addFixedRow('ev', x));
+    baseline.심방.filter((x) => x?.이름).forEach((x) => addFixedRow('vi', x));
+  }
+  root.getElementById('zp-ev-add').addEventListener('click', () => addEditRow('ev'));
+  root.getElementById('zp-vi-add').addEventListener('click', () => addEditRow('vi'));
+
+  const paintBadge = (present, draft) => {
     const fix = !!present?.수정요청;
     label.textContent = `${monthLabel(presentMonth)} 구역발표`;
-    badge.textContent = fix ? '수정 요청' : present ? '제출 완료' : '미제출';
+    badge.textContent = fix ? '수정 요청' : present ? '제출 완료' : draft ? '임시저장' : '미제출';
     badge.classList.toggle('done', !!present && !fix);
     badge.classList.toggle('fix', fix);
   };
@@ -133,7 +240,8 @@ export function initZonePresent({ root = document, getDistrict, getAuthor = () =
     const cell = (name, v) => `<div><small>${name}</small><b>${v ?? '—'}</b></div>`;
     box.innerHTML = report
       ? cell('주일', report.주일말씀) + cell('수요', report.수요말씀) + cell('구역모임', report.구역모임)
-      : '<p class="zp-empty">월간보고를 내면 자동으로 들어가요.</p>';
+      : '';
+    box.parentNode.hidden = !report;
   };
 
   async function refresh() {
@@ -141,7 +249,7 @@ export function initZonePresent({ root = document, getDistrict, getAuthor = () =
     label.textContent = `${monthLabel(presentMonth)} 구역발표`;
     try {
       const activity = await loadActivity(getDistrict(), presentMonth);
-      paintBadge(presentOf(activity));
+      paintBadge(presentOf(activity), draftOf(activity));
     } catch {
       badge.textContent = '확인 불가';
       badge.classList.remove('done');
@@ -156,19 +264,18 @@ export function initZonePresent({ root = document, getDistrict, getAuthor = () =
     root.getElementById('zp-plan-title').textContent = `${monthLabel(planMonthOf(presentMonth))} 계획사항`;
     root.getElementById('zp-stats-title').textContent = `${monthLabel(prev)} 월간보고에서 자동`;
     FIELDS.forEach((k) => (input(k).value = ''));
-    names = { ev: '', vi: '' };
-    paintNames();
+    paintLists(null);
     const fixNote = root.getElementById('zp-fix');
     fixNote.hidden = true;
     submitBtn.disabled = true;
+    draftBtn.disabled = true;
     modal.classList.add('show');
     try {
       const [activity, before] = await Promise.all([loadActivity(district, presentMonth), loadActivity(district, prev)]);
       const saved = presentOf(activity);
-      const values = prefillZonePresent({ saved, previous: presentOf(before), activity });
+      const values = prefillZonePresent({ saved, draft: draftOf(activity), previous: presentOf(before) });
       FIELDS.forEach((k) => (input(k).value = values[k]));
-      names = { ev: namesText(activity?.전도), vi: namesText(activity?.심방) };
-      paintNames();
+      paintLists(activity);
       if (saved?.수정요청) {
         fixNote.textContent = `관리자 수정 요청: ${saved.수정요청.메모 || ''}`;
         fixNote.hidden = false;
@@ -179,47 +286,80 @@ export function initZonePresent({ root = document, getDistrict, getAuthor = () =
       paintStats(null);
     }
     submitBtn.disabled = false;
+    draftBtn.disabled = false;
   }
 
-  async function submit() {
+  // 전도·심방 명단을 서버 최신 명단과 합칩니다 ('전도·심방 입력' 창과 같은 명단)
+  async function mergedLists(district) {
+    let latest = null;
+    try {
+      latest = await loadActivity(district, presentMonth);
+    } catch {
+      latest = null;
+    }
+    const serverEv = Array.isArray(latest?.전도) ? latest.전도 : baseline.전도;
+    const serverVi = Array.isArray(latest?.심방) ? latest.심방 : baseline.심방;
+    return {
+      전도: mergeList(baseline.전도, collectList('ev'), serverEv, evangelismKey),
+      심방: mergeList(baseline.심방, collectList('vi'), serverVi, visitKey),
+    };
+  }
+
+  async function store(asDraft) {
     if (busy) return;
     if (navigator.onLine === false) {
       alert('인터넷 연결 후 다시 눌러주세요.');
       return;
     }
     const district = getDistrict();
+    const values = Object.fromEntries(FIELDS.map((k) => [k, input(k).value]));
+    const lists = { 전도: collectList('ev'), 심방: collectList('vi') };
     let data;
     try {
-      data = buildZonePresent({
+      const args = {
         district,
         presentMonth,
         author: getAuthor(),
-        values: { ...Object.fromEntries(FIELDS.map((k) => [k, input(k).value])), ...names },
-      });
+        values: { ...values, ev: namesText(lists.전도), vi: namesText(lists.심방) },
+      };
+      data = asDraft ? buildZoneDraft(args) : buildZonePresent(args);
     } catch (err) {
       alert(err.message);
       return;
     }
     busy = true;
     submitBtn.disabled = true;
+    draftBtn.disabled = true;
     try {
-      await save(district, data.발표월, { [ZONE_FIELD]: data });
-      paintBadge(data);
-      modal.classList.remove('show');
-      alert('제출했어요.');
+      const merged = await mergedLists(district);
+      const payload = asDraft
+        ? { [DRAFT_FIELD]: data, ...merged }
+        : { [ZONE_FIELD]: data, [DRAFT_FIELD]: null, ...merged };
+      await save(district, presentMonth, payload);
+      const activity = await loadActivity(district, presentMonth).catch(() => null);
+      paintBadge(asDraft ? presentOf(activity) : data, asDraft ? data : null);
+      if (asDraft) {
+        paintLists(activity || merged);
+        alert('임시저장했어요.');
+      } else {
+        modal.classList.remove('show');
+        alert('제출했어요.');
+      }
       onSaved();
     } catch (err) {
-      alert('제출하지 못했어요: ' + err.message);
+      alert((asDraft ? '저장하지 못했어요: ' : '제출하지 못했어요: ') + err.message);
     } finally {
       busy = false;
       submitBtn.disabled = false;
+      draftBtn.disabled = false;
     }
   }
 
   new MutationObserver(() => root.body.classList.toggle('report-open', modal.classList.contains('show')))
     .observe(modal, { attributes: true, attributeFilter: ['class'] });
   openBtn.addEventListener('click', open);
-  submitBtn.addEventListener('click', submit);
+  submitBtn.addEventListener('click', () => store(false));
+  draftBtn.addEventListener('click', () => store(true));
   refresh();
   return { refresh };
 }

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildZonePresent, livePresent, pickPresentMonth, prefillZonePresent, secondSaturday, planLines } from '../js/zone-present.js';
-import { buildHistory, recordFromReport, reportWithLiveCounts, tableMonthKeys } from '../js/zone-ppt.js';
+import { buildZoneDraft, buildZonePresent, evangelismText, livePresent, pickPresentMonth, prefillZonePresent, secondSaturday, planLines, visitText } from '../js/zone-present.js';
+import { activityLines, buildHistory, fitActivity, recordFromReport, reportWithLiveCounts, tableMonthKeys } from '../js/zone-ppt.js';
 
 test('둘째 토요일', () => {
   assert.equal(secondSaturday('2026-12'), '2026-12-12');
@@ -25,7 +25,12 @@ test('제출 내용 만들기', () => {
   assert.equal(x.구역모임장소, '교회당');
   assert.deepEqual(x.계획, ['심방', '전도']);
   assert.throws(() => buildZonePresent({ district: '25구역', presentMonth: '2026-12', values: { meet: '', pmeet: 'a', plan: '' } }), /12월 구역모임/);
-  assert.throws(() => buildZonePresent({ district: '25구역', presentMonth: '2026-12', values: { meet: 'a', pmeet: 'a', plan: '1\n2\n3\n4' } }), /3줄/);
+  const many = buildZonePresent({ district: '25구역', presentMonth: '2026-12', values: { meet: 'a', pmeet: 'a', plan: '1\n2\n3\n4', news: ' 결혼 \n\n 입원 ' } });
+  assert.equal(many.계획.length, 4);
+  assert.equal(many.근황, '결혼\n입원');
+  const draft = buildZoneDraft({ district: '25구역', presentMonth: '2026-12', values: { meet: '', pmeet: '' } });
+  assert.ok(draft.저장일시);
+  assert.equal(draft.제출일시, undefined);
   assert.deepEqual(planLines('· 가\n• 나'), ['가', '나']);
 });
 
@@ -39,6 +44,8 @@ test('전도·심방은 늘 최신 명단을 씀 (명단 없으면 예전 글)',
   const saved = { 구역모임장소: '교회당', 전도: '예전글', 심방: '김대환B' };
   const live = livePresent(saved, { 전도: [{ 이름: '가' }, { 이름: '나' }, { 이름: '가' }], 심방: [] });
   assert.equal(live.전도, '가, 나');
+  assert.equal(evangelismText([{ 이름: '홍길동', 인도자: '김철수D' }, { 이름: '박영수', 인도자: '' }]), '홍길동(김철수D), 박영수');
+  assert.equal(visitText([{ 이름: '이민호B', 날짜: '2026-12-17' }, { 이름: '정수진S', 날짜: '2026-12-17' }, { 이름: '가', 날짜: '2026-12-03' }]), '이민호B, 정수진S(12/17), 가(12/3)');
   assert.equal(live.심방, '김대환B');
   assert.equal(livePresent(null, {}), null);
   const r = reportWithLiveCounts({ 주일말씀: 20, 전도: 1, 심방: 4 }, { 전도: [{}, {}, {}], 심방: [] });
@@ -66,4 +73,27 @@ test('통계 우선순위: 월간보고 → 이전 자료 → 계산', () => {
   assert.deepEqual(h['2026-01'].sunday, [1, 2, 3, 4]);
   assert.deepEqual(h['2026-10'].sunday, [9, 9, 9, 9]);
   assert.equal(h['2026-09'], undefined);
+});
+
+test('임시저장이 더 최근이면 임시저장 내용으로 염', () => {
+  const saved = { 구역모임장소: '제출본', 계획구역모임장소: 'x', 제출일시: '2026-12-01T00:00:00Z' };
+  const draft = { 구역모임장소: '임시본', 계획: ['가'], 저장일시: '2026-12-02T00:00:00Z' };
+  assert.equal(prefillZonePresent({ saved, draft }).meet, '임시본');
+  assert.equal(prefillZonePresent({ saved, draft: { ...draft, 저장일시: '2026-11-30T00:00:00Z' } }).meet, '제출본');
+  assert.equal(prefillZonePresent({ saved: null, draft }).plan, '가');
+});
+
+test('PPT 활동 글: 길면 빈 줄 빼고 글씨 줄임', () => {
+  const p = { 구역모임장소: '교회당', 전도: '홍길동(김철수D)', 전도메모: '대집회 참석', 근황: '결혼\n입원', 계획: ['신년 모임'] };
+  const lines = activityLines(p, '2026-12');
+  assert.equal(lines[0].text, '■ 12월 활동사항');
+  assert.ok(lines.some((x) => x.text === '2. 전도 : 홍길동(김철수D)'));
+  assert.ok(lines.some((x) => x.kind === 'sub' && x.text.includes('대집회 참석')));
+  assert.ok(lines.some((x) => x.text === '■ 1월 계획사항'));
+  assert.ok(lines.some((x) => x.text === '4. 기타 계획 : 신년 모임'));
+  assert.equal(fitActivity(lines).size, 18);
+  const long = { ...p, 근황: Array.from({ length: 14 }, (_, i) => `성도 근황 ${i}번째 줄 내용이 조금 길게 들어갑니다`).join('\n') };
+  const fit = fitActivity(activityLines(long, '2026-12'));
+  assert.ok(fit.size < 18);
+  assert.ok(!fit.lines.some((x) => x.soft));
 });

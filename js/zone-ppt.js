@@ -151,22 +151,83 @@ const parse = (xml) => {
 };
 const mLabel = (key) => `${Number(key.slice(5))}월`;
 
+// 글이 많으면 빈 줄부터 빼고, 그래도 넘치면 글씨를 줄입니다.
+const TEXT_WIDTH_PT = 868;
+const TEXT_HEIGHT_PT = 432;
+const LINE_GAP = 1.3;
+const charEm = (ch) => (/[\u1100-\u11ff\u3130-\u318f\uac00-\ud7a3\u4e00-\u9fff\u3000-\u303f\uff00-\uffef■]/.test(ch) ? 1 : ch === ' ' ? 0.3 : 0.56);
+
+export function estimateLines(texts, sizePt) {
+  const perLine = TEXT_WIDTH_PT / sizePt;
+  return texts.reduce((sum, text) => {
+    const em = Array.from(String(text)).reduce((n, ch) => n + charEm(ch), 0);
+    return sum + Math.max(1, Math.ceil(em / perLine));
+  }, 0);
+}
+
+const multiLines = (v) =>
+  (Array.isArray(v) ? v : String(v ?? '').split('\n')).map((x) => String(x).trim()).filter(Boolean);
+
+// 활동·계획 글 목록: { kind: 'head' | 'item' | 'sub' | 'blank', text }
+export function activityLines(p, presentMonth) {
+  const out = [];
+  const item = (label, inline, extra = []) => {
+    const lines = [...extra];
+    let first = String(inline || '').trim();
+    if (!first && lines.length === 1) first = lines.shift();
+    out.push({ kind: 'item', text: first ? `${label} : ${first}` : `${label} :` });
+    lines.forEach((t) => out.push({ kind: 'sub', text: `      - ${t}` }));
+  };
+  const gap = () => out.push({ kind: 'blank', text: '', soft: true });
+  const place = (a, b) => `${a || ''}              - 조모임 장소 : ${b || ''}`;
+  out.push({ kind: 'head', text: `■ ${mLabel(presentMonth)} 활동사항` });
+  out.push({ kind: 'blank', text: '' });
+  item('1. 구역모임 장소', place(p.구역모임장소, p.조모임장소));
+  gap();
+  item('2. 전도', p.전도, multiLines(p.전도메모));
+  gap();
+  item('3. 심방', p.심방, multiLines(p.심방메모));
+  gap();
+  item('4. 성도 근황', '', multiLines(p.근황));
+  gap();
+  item('5. 기타', '', multiLines(p.기타));
+  out.push({ kind: 'blank', text: '' });
+  out.push({ kind: 'blank', text: '', soft: true });
+  out.push({ kind: 'head', text: `■ ${mLabel(shiftMonthKey(presentMonth, 1))} 계획사항` });
+  out.push({ kind: 'blank', text: '' });
+  item('1. 구역모임 장소', place(p.계획구역모임장소, p.계획조모임장소));
+  gap();
+  item('2. 심방 계획', '', multiLines(p.계획심방));
+  item('3. 전도 계획', '', multiLines(p.계획전도));
+  item('4. 기타 계획', '', multiLines(p.계획));
+  return out;
+}
+
+export function fitActivity(lines) {
+  for (let size = 18; size >= 11; size -= 1) {
+    for (const keepSoft of [true, false]) {
+      const list = keepSoft ? lines : lines.filter((x) => !x.soft);
+      if (estimateLines(list.map((x) => x.text || ' '), size) * size * LINE_GAP <= TEXT_HEIGHT_PT) return { lines: list, size };
+    }
+  }
+  return { lines: lines.filter((x) => !x.soft), size: 11 };
+}
+
 function fillActivity(docNode, zone, presentMonth) {
-  const p = zone.present;
-  const plans = p.계획 || [];
   replaceZoneName(docNode, 4, zone.zoneName);
-  replaceParagraphs(docNode, 2, {
-    0: `■ ${mLabel(presentMonth)} 활동사항`,
-    2: `1. 구역모임 장소 : ${p.구역모임장소 || ''}              - 조모임 장소 : ${p.조모임장소 || ''}`,
-    4: `2. 전도 : ${p.전도 || ''}`,
-    6: `3. 심방 : ${p.심방 || ''}`,
-    8: `4. 기타 : ${p.기타 || ''}`,
-    11: `■ ${mLabel(shiftMonthKey(presentMonth, 1))} 계획사항`,
-    13: `1. 구역모임 장소 : ${p.계획구역모임장소 || ''}              - 조모임 장소 : ${p.계획조모임장소 || ''}`,
-    16: plans[0] ? `- ${plans[0]}` : '-',
-    17: plans[1] ? `- ${plans[1]}` : '-',
-    18: plans[2] ? `- ${plans[2]}` : '-',
-  });
+  const body = findShape(docNode, 2).getElementsByTagNameNS(P_NS, 'txBody')[0];
+  const paragraphs = kids(body, A_NS, 'p');
+  if (paragraphs.length < 17) throw new Error('구역발표 서식의 글 위치를 찾지 못했어요.');
+  const tpl = { head: paragraphs[0], item: paragraphs[2], sub: paragraphs[16], blank: paragraphs[3] };
+  const { lines, size } = fitActivity(activityLines(zone.present, presentMonth));
+  const made = lines.map((x) => paragraphWithText(tpl[x.kind], x.text));
+  paragraphs.forEach((node) => node.remove());
+  made.forEach((node) => body.appendChild(node));
+  if (size !== 18) {
+    ['rPr', 'endParaRPr'].forEach((tag) =>
+      Array.from(body.getElementsByTagNameNS(A_NS, tag)).forEach((el) => el.setAttribute('sz', String(size * 100))),
+    );
+  }
 }
 
 // ── 통계표 (C안): 모임마다 은장·봉사·어머니·청년 + 합계, 맨 아래 전도·심방 ──

@@ -36,8 +36,8 @@ import { defaultReportMonth, formatByCat, reportOf } from './monthly-report.js?v
 import { isHangulName } from './user-profile.js?v=2026.11.30-login';
 import { switchDistrictRoster } from './roster-switch.js';
 import { calculateMonthlyFormStats } from './google-form-utils.js';
-import { livePresent, monthLabel as zoneMonthLabel, presentOf } from './zone-present.js?v=2026.12.12-evquiet';
-import { buildHistory, buildZonePresentationPpt, recordFromStats, reportWithLiveCounts, tableMonthKeys } from './zone-ppt.js?v=2026.12.12-evlink';
+import { livePresent, monthLabel as zoneMonthLabel, presentOf } from './zone-present.js?v=2026.12.28-zp2';
+import { activityLines, buildHistory, buildZonePresentationPpt, recordFromStats, reportWithLiveCounts, tableMonthKeys } from './zone-ppt.js?v=2026.12.28-zp2';
 import { ZONE_BASELINE_STATS } from './zone-baseline.js';
 const ADMIN_PIN = '0000';
 let pinInput = '',
@@ -1434,17 +1434,13 @@ function openPresentModal(district, month) {
   const p = livePresent(presentOf(activity), activity);
   if (!p) return;
   const modal = document.getElementById('present-modal');
-  const line = (k, v) => `<p>${k} : ${escapeHtml(v || '')}</p>`;
-  const plans = (p.계획 || []).map((x) => `<p>- ${escapeHtml(x)}</p>`).join('') || '<p>-</p>';
   document.getElementById('present-modal-title').textContent = `${district} · ${zoneMonthLabel(month)} 구역발표`;
   document.getElementById('present-view').innerHTML =
     (p.수정요청 ? `<div class="pv-note">수정 요청함: ${escapeHtml(p.수정요청.메모 || '')}</div>` : '') +
-    `<h4>■ ${zoneMonthLabel(month)} 활동사항</h4>` +
-    line('1. 구역모임 장소', `${p.구역모임장소 || ''}   - 조모임 장소 : ${p.조모임장소 || ''}`) +
-    line('2. 전도', p.전도) + line('3. 심방', p.심방) + line('4. 기타', p.기타) +
-    `<h4>■ ${zoneMonthLabel(shiftMonthKey(month, 1))} 계획사항</h4>` +
-    line('1. 구역모임 장소', `${p.계획구역모임장소 || ''}   - 조모임 장소 : ${p.계획조모임장소 || ''}`) +
-    '<p>2. 기타 사항</p>' + plans +
+    activityLines(p, month)
+      .filter((x) => x.kind !== 'blank')
+      .map((x) => (x.kind === 'head' ? `<h4>${escapeHtml(x.text)}</h4>` : `<p${x.kind === 'sub' ? ' class="pv-sub"' : ''}>${escapeHtml(x.text.trim())}</p>`))
+      .join('') +
     `<p style="margin-top:8px;color:#8a979c;font-size:.78rem">${escapeHtml(p.작성자 || '')} · ${p.제출일시 ? new Date(p.제출일시).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : ''}</p>`;
   const box = document.getElementById('present-fix-box');
   const text = document.getElementById('present-fix-text');

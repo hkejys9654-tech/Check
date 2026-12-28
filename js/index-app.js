@@ -35,7 +35,7 @@ import { evangelismKey, mergeList, visitKey } from './merge-utils.js?v=2026.11.3
 import { initGoogleFormExport } from './google-form-export.js?v=2026.11.30-aqua';
 import { calculateMonthlyFormStats } from './google-form-utils.js?v=2026.11.30-aqua';
 import { initMonthlyReport, REPORT_FIELD } from './monthly-report.js?v=2026.12.10-term';
-import { initZonePresent } from './zone-present.js?v=2026.12.12-evquiet';
+import { initZonePresent } from './zone-present.js?v=2026.12.28-zp2';
 import { switchDistrictRoster } from './roster-switch.js?v=2026.11.30-open';
 import {
   ADMIN_DISTRICT,
@@ -4289,6 +4289,7 @@ async function init() {
     getAuthor: () => currentUser?.name || '',
     loadActivity: (district, month) => getMonthlyActivity(district, month),
     save: (district, month, data) => saveMonthlyActivityRemote(district, month, data),
+    onSaved: () => loadMonthlyActivity().catch(() => {}), // 전도·심방 명단을 같이 고치므로 다시 불러옵니다.
   });
   initEventListeners();
   installAccessibleModals();

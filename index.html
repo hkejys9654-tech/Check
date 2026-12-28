@@ -2426,6 +2426,23 @@
         .zp-fix { background: #fff4e6; color: #b4651c; border: 1px solid #f6cf9c; border-radius: 13px; padding: 11px 13px; margin-bottom: 12px; font-size: .88rem; font-weight: 850; }
         .monthly-report-badge.fix { background: #fde7cc; color: #c0661a; }
         .zp-stats .zp-empty { grid-column: 1 / -1; font-size: .82rem; color: var(--muted); font-weight: 750; }
+        .zp-block { margin-top: 10px; padding: 10px 10px 2px; border-radius: 13px; background: #eef8f6; }
+        .zp-block-title { display: block; font-size: .82rem; font-weight: 900; color: #2b8a76; margin-bottom: 2px; }
+        .zp-row { display: flex; align-items: center; gap: 8px; margin-top: 6px; padding: 6px 6px 6px 12px; background: #fff; border-radius: 10px; border: 1.5px solid var(--line); }
+        .zp-name { font-size: .94rem; font-weight: 900; color: var(--navy); word-break: keep-all; }
+        .zp-sub { font-size: .8rem; font-weight: 800; color: #5f8c86; background: #e6f4f1; border-radius: 99px; padding: 2px 9px; white-space: nowrap; }
+        .zp-x { margin-left: auto; flex: none; width: 30px; height: 30px; border: 0; border-radius: 8px; background: #fde8e8; color: #d04545; font-weight: 900; font-size: .8rem; }
+        .zp-card .zp-edit input { margin-top: 0; padding: 7px 9px; font-size: .9rem; min-width: 0; }
+        .zp-card .zp-edit .zp-in-name { flex: 1 1 45%; }
+        .zp-card .zp-edit .zp-in-sub { flex: 1 1 55%; }
+        .zp-add { display: block; width: 100%; margin: 8px 0 0; padding: 9px 0; border: 1.5px dashed #9fd2c8; border-radius: 10px; background: transparent; color: #2b8a76; font-weight: 900; font-size: .9rem; }
+        .zp-card .zp-block textarea { margin: 8px 0 8px; }
+        .zp-card textarea { resize: vertical; line-height: 1.5; }
+        .zp-card textarea::placeholder, .zp-card input::placeholder { color: #aab7ba; }
+        .zp-btns { display: grid; grid-template-columns: 1fr 1.6fr; gap: 8px; }
+        .zp-btns .btn-save { margin: 0; }
+        .zp-draft { border: 2px solid #23a58d; background: #fff; color: #1d8a76; border-radius: 14px; font-weight: 900; font-size: 1rem; }
+        .zp-card[hidden] { display: none; }
     </style>
 </head>
 
@@ -2670,30 +2687,44 @@
         </div>
         <div class="zp-fix" id="zp-fix" hidden></div>
         <section class="zp-card">
-            <h3 id="zp-act-title">11월 활동사항</h3>
+            <h3 id="zp-act-title">12월 활동사항</h3>
             <div class="zp-two">
-                <label>구역모임 장소<input id="zp-meet" type="text" placeholder="예: 교회당"></label>
-                <label>조모임 장소<input id="zp-small" type="text" placeholder="예: 리브가s 가정"></label>
+                <label>구역모임 장소<input id="zp-meet" type="text" placeholder="예: 홍길동B 가정"></label>
+                <label>조모임 장소<input id="zp-small" type="text" placeholder="예: 김영희S 가정"></label>
             </div>
-            <div class="zp-auto" id="zp-auto" hidden>
-                <div class="zp-auto-row"><b>전도</b><span id="zp-ev"></span></div>
-                <div class="zp-auto-row"><b>심방</b><span id="zp-vi"></span></div>
+            <div class="zp-block">
+                <b class="zp-block-title">전도</b>
+                <div id="zp-ev-rows"></div>
+                <button class="zp-add" id="zp-ev-add" type="button">+ 추가</button>
+                <textarea id="zp-ev-note" rows="2" placeholder="예: 대집회 참석, 한 분은 온라인으로 참석"></textarea>
             </div>
-            <label>기타<input id="zp-etc" type="text" placeholder="없으면 비워두세요"></label>
+            <div class="zp-block">
+                <b class="zp-block-title">심방</b>
+                <div id="zp-vi-rows"></div>
+                <button class="zp-add" id="zp-vi-add" type="button">+ 추가</button>
+                <textarea id="zp-vi-note" rows="2" placeholder="예: 날짜가 다음 주로 미뤄짐"></textarea>
+            </div>
+            <label>성도 근황<textarea id="zp-news" rows="3" placeholder="예: 김영희S 아들 결혼 (12/28)&#10;예: 이철수B 수술 후 회복 중"></textarea></label>
+            <label>기타<textarea id="zp-etc" rows="2" placeholder="예: 구역 송년 모임 (12/27, 교회 식당)"></textarea></label>
         </section>
         <section class="zp-card">
-            <h3 id="zp-plan-title">12월 계획사항</h3>
+            <h3 id="zp-plan-title">1월 계획사항</h3>
             <div class="zp-two">
-                <label>구역모임 장소<input id="zp-pmeet" type="text"></label>
-                <label>조모임 장소<input id="zp-psmall" type="text"></label>
+                <label>구역모임 장소<input id="zp-pmeet" type="text" placeholder="예: 교회당"></label>
+                <label>조모임 장소<input id="zp-psmall" type="text" placeholder="예: 미정"></label>
             </div>
-            <label>기타 계획 <small>한 줄에 하나씩, 3줄까지</small><textarea id="zp-plan" rows="4"></textarea></label>
+            <label>심방 계획<textarea id="zp-pvisit" rows="2" placeholder="예: 박민수B 가정 심방 (1월 셋째 주)"></textarea></label>
+            <label>전도 계획<textarea id="zp-pev" rows="2" placeholder="예: 1월 대집회 기도부탁 명단 작성 및 합심기도"></textarea></label>
+            <label>기타 계획<textarea id="zp-plan" rows="2" placeholder="예: 구역 신년 모임"></textarea></label>
         </section>
         <section class="zp-card zp-auto">
             <h3>통계 <small id="zp-stats-title">11월 월간보고에서 자동</small></h3>
             <div class="zp-stats" id="zp-stats"></div>
         </section>
-        <button class="btn-save" id="btn-zone-save" type="button">제출</button>
+        <div class="zp-btns">
+            <button class="zp-draft" id="btn-zone-draft" type="button">임시저장</button>
+            <button class="btn-save" id="btn-zone-save" type="button">제출</button>
+        </div>
     </div>
 </div>
 
@@ -2986,6 +3017,6 @@
 
 <div class="prayer-capture-root" id="prayer-capture-root"></div>
 
-<script type="module" src="./js/index-app.js?v=2026.12.12-evquiet"></script>
+<script type="module" src="./js/index-app.js?v=2026.12.28-zp2"></script>
 </body>
 </html>
