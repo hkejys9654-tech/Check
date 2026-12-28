@@ -109,3 +109,17 @@ test('상황 적은 사람이 있으면 PPT에 한 사람씩', () => {
   assert.ok(lines.includes('- 박영수'));
   assert.ok(lines.includes('3. 심방 : 이민호B(12/17)'));
 });
+
+test('사람이 많으면 이어 쓰고, 그래도 넘치면 장을 더 만듦', async () => {
+  const { layoutActivity } = await import('../js/zone-ppt.js');
+  const people = (n, key, val) => Array.from({ length: n }, (_, i) => ({ 이름: `사람${i}`, [key]: val, 상황: `${i}번 대집회 참석, 말씀 듣고 다음 주 다시 오기로 함` }));
+  const base = { 구역모임장소: '교회당', 계획구역모임장소: '교회당', 계획: ['신년 모임'] };
+  const ten = layoutActivity({ ...base, 전도목록: people(10, '인도자', '김철수D') }, '2026-12');
+  assert.equal(ten.length, 1);
+  assert.ok(ten[0].size >= 14);
+  const many = layoutActivity({ ...base, 전도목록: people(25, '인도자', '김철수D'), 심방목록: people(25, '날짜', '2026-12-17') }, '2026-12');
+  assert.ok(many.length >= 2);
+  assert.ok(many.every((pg) => pg.size >= 14));
+  assert.ok(many.some((pg) => pg.lines[0].text.includes('(계속)')));
+  assert.equal(many.at(-1).lines[0].text, '■ 1월 계획사항');
+});

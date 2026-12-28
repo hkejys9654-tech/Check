@@ -173,7 +173,7 @@ const multiLines = (v) =>
   (Array.isArray(v) ? v : String(v ?? '').split('\n')).map((x) => String(x).trim()).filter(Boolean);
 
 // 활동·계획 글 목록: { kind: 'head' | 'item' | 'sub' | 'blank', text }
-export function activityLines(p, presentMonth) {
+export function activityLines(p, presentMonth, { compact = false, compactEv = compact, compactVi = compact } = {}) {
   const out = [];
   const item = (label, inline, extra = []) => {
     const lines = [...extra];
@@ -188,29 +188,36 @@ export function activityLines(p, presentMonth) {
   out.push({ kind: 'blank', text: '' });
   item('1. 구역모임 장소', place(p.구역모임장소, p.조모임장소));
   gap();
-  // 상황을 적은 사람이 있으면 한 사람씩 줄을 나눕니다: 홍길동(김철수D) : 대집회 참석
-  const people = (label, text, list, subOf, oldNote) => {
+  // 상황을 적은 사람이 있으면 같은 상황끼리 묶어 한 줄씩: 홍길동(김철수D), 박영수 : 대집회 참석
+  // 사람이 많으면(compact) 묶음들을 한 문단으로 이어 씁니다.
+  const people = (label, text, list, subOf, oldNote, tight) => {
     const rows = Array.isArray(list) ? list : [];
-    if (rows.some((x) => x.상황)) {
-      item(label, '', [
-        ...rows.map((x) => {
-          const sub = subOf(x);
-          return `${x.이름}${sub ? `(${sub})` : ''}${x.상황 ? ` : ${x.상황}` : ''}`;
-        }),
-        ...multiLines(oldNote),
-      ]);
-    } else item(label, text, multiLines(oldNote));
+    if (!rows.some((x) => x.상황)) {
+      item(label, text, multiLines(oldNote));
+      return;
+    }
+    const groups = [];
+    rows.forEach((x) => {
+      const sub = subOf(x);
+      const name = `${x.이름}${sub ? `(${sub})` : ''}`;
+      const g = groups.find((v) => v.상황 === (x.상황 || ''));
+      if (g) g.names.push(name);
+      else groups.push({ 상황: x.상황 || '', names: [name] });
+    });
+    const texts = groups.map((g) => `${g.names.join(', ')}${g.상황 ? ` : ${g.상황}` : ''}`);
+    if (tight) item(label, texts.join(' / '), multiLines(oldNote));
+    else item(label, '', [...texts, ...multiLines(oldNote)]);
   };
-  people('2. 전도', p.전도, p.전도목록, (x) => x.인도자, p.전도메모);
+  people('2. 전도', p.전도, p.전도목록, (x) => x.인도자, p.전도메모, compactEv);
   gap();
-  people('3. 심방', p.심방, p.심방목록, (x) => shortDay(x.날짜), p.심방메모);
+  people('3. 심방', p.심방, p.심방목록, (x) => shortDay(x.날짜), p.심방메모, compactVi);
   gap();
   item('4. 성도 근황', '', multiLines(p.근황));
   gap();
   item('5. 기타', '', multiLines(p.기타));
   out.push({ kind: 'blank', text: '' });
   out.push({ kind: 'blank', text: '', soft: true });
-  out.push({ kind: 'head', text: `■ ${mLabel(shiftMonthKey(presentMonth, 1))} 계획사항` });
+  out.push({ kind: 'head', text: `■ ${mLabel(shiftMonthKey(presentMonth, 1))} 계획사항`, plan: true });
   out.push({ kind: 'blank', text: '' });
   item('1. 구역모임 장소', place(p.계획구역모임장소, p.계획조모임장소));
   gap();
@@ -220,23 +227,94 @@ export function activityLines(p, presentMonth) {
   return out;
 }
 
-export function fitActivity(lines) {
-  for (let size = 18; size >= 11; size -= 1) {
+const fits = (list, size) => estimateLines(list.map((x) => x.text || ' '), size) * size * LINE_GAP <= TEXT_HEIGHT_PT;
+const READABLE = 14;
+
+export function fitActivity(lines, minSize = 11) {
+  for (let size = 18; size >= minSize; size -= 1) {
     for (const keepSoft of [true, false]) {
       const list = keepSoft ? lines : lines.filter((x) => !x.soft);
-      if (estimateLines(list.map((x) => x.text || ' '), size) * size * LINE_GAP <= TEXT_HEIGHT_PT) return { lines: list, size };
+      if (fits(list, size)) return { lines: list, size };
     }
   }
-  return { lines: lines.filter((x) => !x.soft), size: 11 };
+  return null;
 }
 
-function fillActivity(docNode, zone, presentMonth) {
+// 한 장에 안 들어가면 계획사항부터 다음 장으로, 그래도 넘치면 '(계속)' 장을 더 만듭니다.
+// 뒷장에 한두 줄만 남지 않도록 장마다 비슷한 양으로 나눕니다.
+const heightOf = (list) => estimateLines(list.map((x) => x.text || ' '), READABLE) * READABLE * LINE_GAP;
+
+function splitSection(lines, limit) {
+  const pages = [];
+  let cur = [];
+  const head = lines[0]?.kind === 'head' ? lines[0].text : '';
+  lines.forEach((line) => {
+    if (heightOf([...cur, line]) > limit && cur.some((x) => x.kind !== 'head' && x.kind !== 'blank')) {
+      pages.push(cur);
+      cur = head ? [{ kind: 'head', text: `${head} (계속)` }, { kind: 'blank', text: '' }] : [];
+      if (line.kind === 'blank') return;
+    }
+    cur.push(line);
+  });
+  if (cur.length) pages.push(cur);
+  return pages;
+}
+
+function paginate(lines) {
+  const plain = lines.filter((x) => !x.soft);
+  const at = plain.findIndex((x) => x.plan);
+  const sections = at > 0 ? [plain.slice(0, at), plain.slice(at)] : [plain];
+  return sections.flatMap((section) => {
+    while (section.length && section.at(-1).kind === 'blank') section = section.slice(0, -1);
+    const first = splitSection(section, TEXT_HEIGHT_PT);
+    if (first.length < 2) return first;
+    const even = Math.min(TEXT_HEIGHT_PT, heightOf(section) / first.length + READABLE * LINE_GAP * 3);
+    const balanced = splitSection(section, even);
+    return balanced.length === first.length ? balanced : first;
+  });
+}
+
+// 한 문단이 너무 길면(사람이 아주 많을 때) 쉼표 단위로 끊어 여러 줄로 나눕니다. 장을 나눌 수 있게요.
+function splitLong(lines, maxRows = 6) {
+  const out = [];
+  lines.forEach((line) => {
+    if (estimateLines([line.text], READABLE) <= maxRows) {
+      out.push(line);
+      return;
+    }
+    let cur = '';
+    line.text.split(', ').forEach((part) => {
+      const next = cur ? `${cur}, ${part}` : part;
+      if (cur && estimateLines([next], READABLE) > maxRows) {
+        out.push({ ...line, text: `${cur},` });
+        cur = `      ${part}`;
+      } else cur = next;
+    });
+    if (cur) out.push({ ...line, text: cur });
+  });
+  return out;
+}
+
+// 활동 슬라이드 장 목록: [{ lines, size }]
+export function layoutActivity(present, presentMonth) {
+  // 한 사람(묶음)씩 줄 나누기 → 사람이 더 많은 쪽부터 이어 쓰기 → 둘 다. 14pt 이상으로 한 장에 들어가는 첫 방법을 씁니다.
+  const evMore = (present.전도목록 || []).length >= (present.심방목록 || []).length;
+  const options = [{}, evMore ? { compactEv: true } : { compactVi: true }, evMore ? { compactVi: true } : { compactEv: true }, { compact: true }];
+  for (const opt of options) {
+    const fit = fitActivity(activityLines(present, presentMonth, opt), READABLE);
+    if (fit) return [fit];
+  }
+  const compact = activityLines(present, presentMonth, { compact: true });
+  return paginate(splitLong(compact)).map((page) => fitActivity(page, 11) || { lines: page, size: 11 });
+}
+
+function fillActivity(docNode, zone, page) {
   replaceZoneName(docNode, 4, zone.zoneName);
   const body = findShape(docNode, 2).getElementsByTagNameNS(P_NS, 'txBody')[0];
   const paragraphs = kids(body, A_NS, 'p');
   if (paragraphs.length < 17) throw new Error('구역발표 서식의 글 위치를 찾지 못했어요.');
   const tpl = { head: paragraphs[0], item: paragraphs[2], sub: paragraphs[16], blank: paragraphs[3] };
-  const { lines, size } = fitActivity(activityLines(zone.present, presentMonth));
+  const { lines, size } = page;
   const made = lines.map((x) => paragraphWithText(tpl[x.kind], x.text));
   paragraphs.forEach((node) => node.remove());
   made.forEach((node) => body.appendChild(node));
@@ -404,9 +482,11 @@ export async function buildZonePresentationPpt({ JSZip, template, presentMonth, 
   };
 
   zones.forEach((zone) => {
-    const act = parse(actXml);
-    fillActivity(act, zone, presentMonth);
-    addSlide(ser.serializeToString(act), actRels);
+    layoutActivity(zone.present, presentMonth).forEach((page) => {
+      const act = parse(actXml);
+      fillActivity(act, zone, page);
+      addSlide(ser.serializeToString(act), actRels);
+    });
     const stat = parse(statXml);
     fillStats(stat, zone, statsMonth);
     addSlide(ser.serializeToString(stat), statRels);
