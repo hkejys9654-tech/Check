@@ -31,11 +31,11 @@ import {
   setPendingWrite,
 } from './sync-queue.js';
 import { escapeAttribute, escapeHtml as escapeHtmlValue, installAccessibleModals } from './ui-utils.js?v=2026.11.30-fast';
-import { evangelismKey, mergeList, visitKey } from './merge-utils.js?v=2026.11.30-sync';
+import { evangelismKey, mergeList, visitKey } from './merge-utils.js?v=2026.12.28-memo';
 import { initGoogleFormExport } from './google-form-export.js?v=2026.11.30-aqua';
 import { calculateMonthlyFormStats } from './google-form-utils.js?v=2026.11.30-aqua';
 import { initMonthlyReport, REPORT_FIELD } from './monthly-report.js?v=2026.12.10-term';
-import { initZonePresent } from './zone-present.js?v=2026.12.28-zp2';
+import { initZonePresent } from './zone-present.js?v=2026.12.28-memo';
 import { switchDistrictRoster } from './roster-switch.js?v=2026.11.30-open';
 import {
   ADMIN_DISTRICT,
@@ -958,6 +958,7 @@ function addMonthlyEvangelismRow(item = {}) {
   const wrap = document.getElementById('monthly-evangelism-rows');
   const row = document.createElement('div');
   row.className = 'monthly-pair-row';
+  row.dataset.memo = item.상황 || ''; // 구역발표 화면에서 적은 상황 글은 그대로 둡니다.
   row.innerHTML = `
             <input type="text" class="monthly-evangelism-name" placeholder="이름" value="${escapeAttr(item.이름 || '')}">
             <input type="text" class="monthly-evangelism-guide" placeholder="인도자" value="${escapeAttr(item.인도자 || '')}">
@@ -970,6 +971,7 @@ function addMonthlyVisitRow(item = {}) {
   const wrap = document.getElementById('monthly-visit-rows');
   const row = document.createElement('div');
   row.className = 'monthly-pair-row';
+  row.dataset.memo = item.상황 || ''; // 구역발표 화면에서 적은 상황 글은 그대로 둡니다.
   row.innerHTML = `
             <input type="text" class="monthly-visit-name" placeholder="이름" value="${escapeAttr(item.이름 || '')}">
             <input type="date" class="monthly-visit-date" value="${escapeAttr(item.날짜 || elDate.value || '')}">
@@ -1011,6 +1013,7 @@ function collectMonthlyEvangelism() {
     .map((row) => ({
       이름: normalizeNameValue(row.querySelector('.monthly-evangelism-name').value),
       인도자: normalizeNameValue(row.querySelector('.monthly-evangelism-guide').value),
+      ...(row.dataset.memo ? { 상황: row.dataset.memo } : {}),
     }))
     .filter((item) => item.이름);
 }
@@ -1020,6 +1023,7 @@ function collectMonthlyVisits() {
     .map((row) => ({
       이름: normalizeNameValue(row.querySelector('.monthly-visit-name').value),
       날짜: row.querySelector('.monthly-visit-date').value || '',
+      ...(row.dataset.memo ? { 상황: row.dataset.memo } : {}),
     }))
     .filter((item) => item.이름);
 }

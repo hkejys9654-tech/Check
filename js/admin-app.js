@@ -36,8 +36,8 @@ import { defaultReportMonth, formatByCat, reportOf } from './monthly-report.js?v
 import { isHangulName } from './user-profile.js?v=2026.11.30-login';
 import { switchDistrictRoster } from './roster-switch.js';
 import { calculateMonthlyFormStats } from './google-form-utils.js';
-import { livePresent, monthLabel as zoneMonthLabel, presentOf } from './zone-present.js?v=2026.12.28-zp2';
-import { activityLines, buildHistory, buildZonePresentationPpt, recordFromStats, reportWithLiveCounts, tableMonthKeys } from './zone-ppt.js?v=2026.12.28-zp2';
+import { livePresent, monthLabel as zoneMonthLabel, presentOf } from './zone-present.js?v=2026.12.28-memo';
+import { activityLines, buildHistory, buildZonePresentationPpt, recordFromStats, reportWithLiveCounts, tableMonthKeys } from './zone-ppt.js?v=2026.12.28-memo';
 import { ZONE_BASELINE_STATS } from './zone-baseline.js';
 const ADMIN_PIN = '0000';
 let pinInput = '',

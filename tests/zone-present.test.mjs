@@ -97,3 +97,15 @@ test('PPT 활동 글: 길면 빈 줄 빼고 글씨 줄임', () => {
   assert.ok(fit.size < 18);
   assert.ok(!fit.lines.some((x) => x.soft));
 });
+
+test('상황 적은 사람이 있으면 PPT에 한 사람씩', () => {
+  const p = livePresent({ 구역모임장소: '교회당' }, {
+    전도: [{ 이름: '홍길동', 인도자: '김철수D', 상황: '대집회 참석' }, { 이름: '박영수', 인도자: '' }],
+    심방: [{ 이름: '이민호B', 날짜: '2026-12-17' }],
+  });
+  const lines = activityLines(p, '2026-12').map((x) => x.text.trim());
+  assert.ok(lines.includes('2. 전도 :'));
+  assert.ok(lines.includes('- 홍길동(김철수D) : 대집회 참석'));
+  assert.ok(lines.includes('- 박영수'));
+  assert.ok(lines.includes('3. 심방 : 이민호B(12/17)'));
+});

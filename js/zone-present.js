@@ -3,7 +3,7 @@
 // 구역장은 글만 적어 제출하고, PPT는 관리자 화면에서 전 구역을 한 파일로 만듭니다.
 // 저장 위치: monthlyActivities/{구역}/months/{발표월} 문서의 `구역발표` 필드.
 import { shiftMonthKey, localMonthKey } from './date-utils.js';
-import { evangelismKey, mergeList, visitKey } from './merge-utils.js?v=2026.11.30-sync';
+import { evangelismKey, mergeList, visitKey } from './merge-utils.js?v=2026.12.28-memo';
 
 export const ZONE_FIELD = '구역발표';
 export const DRAFT_FIELD = '구역발표임시';
@@ -75,7 +75,14 @@ export function livePresent(present, activity) {
   if (!present) return null;
   const ev = evangelismText(activity?.전도);
   const vi = visitText(activity?.심방);
-  return { ...present, 전도: ev || present.전도 || '', 심방: vi || present.심방 || '' };
+  const list = (x, key) => (Array.isArray(x) ? x.filter((v) => clean(v?.이름)).map((v) => ({ 이름: clean(v.이름), [key]: clean(v[key]), 상황: clean(v.상황) })) : []);
+  return {
+    ...present,
+    전도: ev || present.전도 || '',
+    심방: vi || present.심방 || '',
+    전도목록: list(activity?.전도, '인도자'),
+    심방목록: list(activity?.심방, '날짜'),
+  };
 }
 
 export function presentOf(activity) {
@@ -96,9 +103,7 @@ function contentOf(district, presentMonth, values, author) {
     구역모임장소: clean(values.meet),
     조모임장소: clean(values.small),
     전도: clean(values.ev), // 제출할 때의 전도·심방 명단 (PPT는 늘 최신 명단을 씀)
-    전도메모: multi(values.evNote),
     심방: clean(values.vi),
-    심방메모: multi(values.viNote),
     근황: multi(values.news),
     기타: multi(values.etc),
     계획구역모임장소: clean(values.pmeet),
@@ -131,8 +136,6 @@ export function buildZoneDraft({ district, presentMonth, values, author = '', no
 const valuesOf = (x) => ({
   meet: x.구역모임장소 || '',
   small: x.조모임장소 || '',
-  evNote: x.전도메모 || '',
-  viNote: x.심방메모 || '',
   news: x.근황 || '',
   etc: x.기타 || '',
   pmeet: x.계획구역모임장소 || '',
@@ -155,8 +158,7 @@ export function prefillZonePresent({ saved, draft, previous }) {
   };
 }
 
-const FIELDS = ['meet', 'small', 'evNote', 'viNote', 'news', 'etc', 'pmeet', 'psmall', 'pvisit', 'pev', 'plan'];
-const ID = { evNote: 'ev-note', viNote: 'vi-note' };
+const FIELDS = ['meet', 'small', 'news', 'etc', 'pmeet', 'psmall', 'pvisit', 'pev', 'plan'];
 
 const escapeHtml = (v) =>
   String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -173,7 +175,7 @@ export function initZonePresent({ root = document, getDistrict, getAuthor = () =
   const badge = root.getElementById('zone-present-badge');
   const submitBtn = root.getElementById('btn-zone-save');
   const draftBtn = root.getElementById('btn-zone-draft');
-  const input = (key) => root.getElementById(`zp-${ID[key] || key}`);
+  const input = (key) => root.getElementById(`zp-${key}`);
   let presentMonth = pickPresentMonth();
   let busy = false;
   // 화면을 열 때의 전도·심방 명단. 저장할 때 내가 바꾼 부분만 서버 최신 명단에 합칩니다.
@@ -184,33 +186,48 @@ export function initZonePresent({ root = document, getDistrict, getAuthor = () =
     ev: { wrap: 'zp-ev-rows', sub: (x) => x.인도자 || '', key: evangelismKey },
     vi: { wrap: 'zp-vi-rows', sub: (x) => shortDate(x.날짜), key: visitKey },
   };
-  function addFixedRow(kind, item) {
+  // 사람 한 명 = 이름 줄 + 그 밑 상황 칸
+  function addPerson(kind, item = null) {
+    const box = root.createElement('div');
+    box.className = 'zp-person';
     const row = root.createElement('div');
-    row.className = 'zp-row';
-    row.dataset.item = JSON.stringify(item);
-    const sub = LISTS[kind].sub(item);
-    row.innerHTML = `<span class="zp-name">${escapeHtml(item.이름)}</span>${sub ? `<span class="zp-sub">${escapeHtml(sub)}</span>` : ''}<button class="zp-x" type="button" aria-label="빼기">✕</button>`;
-    row.querySelector('.zp-x').addEventListener('click', () => row.remove());
-    root.getElementById(LISTS[kind].wrap).appendChild(row);
-  }
-  function addEditRow(kind) {
-    const row = root.createElement('div');
-    row.className = 'zp-row zp-edit';
-    row.innerHTML = kind === 'ev'
-      ? '<input class="zp-in-name" type="text" placeholder="예: 홍길동"><input class="zp-in-sub" type="text" placeholder="인도자 예: 김철수D"><button class="zp-x" type="button" aria-label="빼기">✕</button>'
-      : `<input class="zp-in-name" type="text" placeholder="예: 홍길동B"><input class="zp-in-sub" type="date" value="${todayKey()}"><button class="zp-x" type="button" aria-label="빼기">✕</button>`;
-    row.querySelector('.zp-x').addEventListener('click', () => row.remove());
-    root.getElementById(LISTS[kind].wrap).appendChild(row);
-    row.querySelector('.zp-in-name').focus();
+    row.className = item ? 'zp-row' : 'zp-row zp-edit';
+    if (item) {
+      box.dataset.item = JSON.stringify(item);
+      const sub = LISTS[kind].sub(item);
+      row.innerHTML = `<span class="zp-name">${escapeHtml(item.이름)}</span>${sub ? `<span class="zp-sub">${escapeHtml(sub)}</span>` : ''}`;
+    } else {
+      row.innerHTML = kind === 'ev'
+        ? '<input class="zp-in-name" type="text" placeholder="예: 홍길동"><input class="zp-in-sub" type="text" placeholder="인도자 예: 김철수D">'
+        : `<input class="zp-in-name" type="text" placeholder="예: 홍길동B"><input class="zp-in-sub" type="date" value="${todayKey()}">`;
+    }
+    row.insertAdjacentHTML('beforeend', '<button class="zp-x" type="button" aria-label="빼기">✕</button>');
+    row.querySelector('.zp-x').addEventListener('click', () => box.remove());
+    const memo = root.createElement('input');
+    memo.type = 'text';
+    memo.className = 'zp-memo';
+    memo.placeholder = kind === 'ev' ? '상황 예: 대집회 참석' : '상황 예: 병원 심방';
+    memo.value = item?.상황 || '';
+    box.append(row, memo);
+    root.getElementById(LISTS[kind].wrap).appendChild(box);
+    if (!item) row.querySelector('.zp-in-name').focus();
   }
   function collectList(kind) {
     return Array.from(root.getElementById(LISTS[kind].wrap).children)
-      .map((row) => {
-        if (row.dataset.item) return JSON.parse(row.dataset.item);
-        const name = clean(row.querySelector('.zp-in-name').value);
-        const sub = clean(row.querySelector('.zp-in-sub').value);
-        if (!name) return null;
-        return kind === 'ev' ? { 이름: name, 인도자: sub } : { 이름: name, 날짜: sub };
+      .map((box) => {
+        const 상황 = clean(box.querySelector('.zp-memo')?.value);
+        let item;
+        if (box.dataset.item) item = JSON.parse(box.dataset.item);
+        else {
+          const name = clean(box.querySelector('.zp-in-name').value);
+          const sub = clean(box.querySelector('.zp-in-sub').value);
+          if (!name) return null;
+          item = kind === 'ev' ? { 이름: name, 인도자: sub } : { 이름: name, 날짜: sub };
+        }
+        const out = { ...item };
+        delete out.상황;
+        if (상황) out.상황 = 상황;
+        return out;
       })
       .filter(Boolean);
   }
@@ -221,11 +238,11 @@ export function initZonePresent({ root = document, getDistrict, getAuthor = () =
     };
     root.getElementById('zp-ev-rows').innerHTML = '';
     root.getElementById('zp-vi-rows').innerHTML = '';
-    baseline.전도.filter((x) => x?.이름).forEach((x) => addFixedRow('ev', x));
-    baseline.심방.filter((x) => x?.이름).forEach((x) => addFixedRow('vi', x));
+    baseline.전도.filter((x) => x?.이름).forEach((x) => addPerson('ev', x));
+    baseline.심방.filter((x) => x?.이름).forEach((x) => addPerson('vi', x));
   }
-  root.getElementById('zp-ev-add').addEventListener('click', () => addEditRow('ev'));
-  root.getElementById('zp-vi-add').addEventListener('click', () => addEditRow('vi'));
+  root.getElementById('zp-ev-add').addEventListener('click', () => addPerson('ev'));
+  root.getElementById('zp-vi-add').addEventListener('click', () => addPerson('vi'));
 
   const paintBadge = (present, draft) => {
     const fix = !!present?.수정요청;

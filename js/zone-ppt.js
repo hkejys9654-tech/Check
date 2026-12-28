@@ -165,6 +165,10 @@ export function estimateLines(texts, sizePt) {
   }, 0);
 }
 
+const shortDay = (date) => {
+  const m = String(date || '').match(/^\d{4}-(\d{2})-(\d{2})$/);
+  return m ? `${Number(m[1])}/${Number(m[2])}` : '';
+};
 const multiLines = (v) =>
   (Array.isArray(v) ? v : String(v ?? '').split('\n')).map((x) => String(x).trim()).filter(Boolean);
 
@@ -184,9 +188,22 @@ export function activityLines(p, presentMonth) {
   out.push({ kind: 'blank', text: '' });
   item('1. 구역모임 장소', place(p.구역모임장소, p.조모임장소));
   gap();
-  item('2. 전도', p.전도, multiLines(p.전도메모));
+  // 상황을 적은 사람이 있으면 한 사람씩 줄을 나눕니다: 홍길동(김철수D) : 대집회 참석
+  const people = (label, text, list, subOf, oldNote) => {
+    const rows = Array.isArray(list) ? list : [];
+    if (rows.some((x) => x.상황)) {
+      item(label, '', [
+        ...rows.map((x) => {
+          const sub = subOf(x);
+          return `${x.이름}${sub ? `(${sub})` : ''}${x.상황 ? ` : ${x.상황}` : ''}`;
+        }),
+        ...multiLines(oldNote),
+      ]);
+    } else item(label, text, multiLines(oldNote));
+  };
+  people('2. 전도', p.전도, p.전도목록, (x) => x.인도자, p.전도메모);
   gap();
-  item('3. 심방', p.심방, multiLines(p.심방메모));
+  people('3. 심방', p.심방, p.심방목록, (x) => shortDay(x.날짜), p.심방메모);
   gap();
   item('4. 성도 근황', '', multiLines(p.근황));
   gap();

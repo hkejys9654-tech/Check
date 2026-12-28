@@ -2436,7 +2436,10 @@
         .zp-card .zp-edit .zp-in-name { flex: 1 1 45%; }
         .zp-card .zp-edit .zp-in-sub { flex: 1 1 55%; }
         .zp-add { display: block; width: 100%; margin: 8px 0 0; padding: 9px 0; border: 1.5px dashed #9fd2c8; border-radius: 10px; background: transparent; color: #2b8a76; font-weight: 900; font-size: .9rem; }
-        .zp-card .zp-block textarea { margin: 8px 0 8px; }
+        .zp-person { margin-top: 8px; padding: 6px; background: #fff; border-radius: 12px; border: 1.5px solid var(--line); }
+        .zp-person .zp-row { margin-top: 0; border: 0; padding: 2px 0 2px 6px; }
+        .zp-card .zp-person .zp-memo { margin-top: 4px; padding: 7px 10px; font-size: .88rem; background: #f7fbfa; border-color: #e3eeec; border-radius: 9px; }
+        .zp-block .zp-add { margin-bottom: 10px; }
         .zp-card textarea { resize: vertical; line-height: 1.5; }
         .zp-card textarea::placeholder, .zp-card input::placeholder { color: #aab7ba; }
         .zp-btns { display: grid; grid-template-columns: 1fr 1.6fr; gap: 8px; }
@@ -2696,13 +2699,11 @@
                 <b class="zp-block-title">전도</b>
                 <div id="zp-ev-rows"></div>
                 <button class="zp-add" id="zp-ev-add" type="button">+ 추가</button>
-                <textarea id="zp-ev-note" rows="2" placeholder="예: 대집회 참석, 한 분은 온라인으로 참석"></textarea>
             </div>
             <div class="zp-block">
                 <b class="zp-block-title">심방</b>
                 <div id="zp-vi-rows"></div>
                 <button class="zp-add" id="zp-vi-add" type="button">+ 추가</button>
-                <textarea id="zp-vi-note" rows="2" placeholder="예: 날짜가 다음 주로 미뤄짐"></textarea>
             </div>
             <label>성도 근황<textarea id="zp-news" rows="3" placeholder="예: 김영희S 아들 결혼 (12/28)&#10;예: 이철수B 수술 후 회복 중"></textarea></label>
             <label>기타<textarea id="zp-etc" rows="2" placeholder="예: 구역 송년 모임 (12/27, 교회 식당)"></textarea></label>
@@ -3017,6 +3018,6 @@
 
 <div class="prayer-capture-root" id="prayer-capture-root"></div>
 
-<script type="module" src="./js/index-app.js?v=2026.12.28-zp2"></script>
+<script type="module" src="./js/index-app.js?v=2026.12.28-memo"></script>
 </body>
 </html>
