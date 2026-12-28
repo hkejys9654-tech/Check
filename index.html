@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>구역 출석관리 시스템</title>
     <meta name="theme-color" content="#12a2ac">
     <link rel="manifest" href="./manifest.json">
@@ -2410,7 +2410,7 @@
         .zp-card h3 { font-size: 1rem; font-weight: 950; color: var(--navy); margin-bottom: 8px; }
         .zp-card h3 small, .zp-card label small { font-size: .74rem; color: var(--muted); font-weight: 750; margin-left: 4px; }
         .zp-card label { display: block; font-size: .8rem; font-weight: 850; color: #4d6a6e; margin-top: 8px; }
-        .zp-card input, .zp-card textarea { display: block; width: 100%; margin-top: 5px; padding: 10px 12px; border: 1.5px solid var(--line); border-radius: 11px; font-size: .95rem; font-family: inherit; background: #fff; }
+        .zp-card input, .zp-card textarea { display: block; width: 100%; margin-top: 5px; padding: 10px 12px; border: 1.5px solid var(--line); border-radius: 11px; font-size: 16px; font-family: inherit; background: #fff; }
         .zp-auto { margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: #eef8f6; }
         .zp-auto-row { display: flex; gap: 10px; font-size: .92rem; line-height: 1.5; color: var(--navy); }
         .zp-auto-row b { flex: none; width: 34px; color: #2b8a76; }
@@ -2432,13 +2432,13 @@
         .zp-name { font-size: .94rem; font-weight: 900; color: var(--navy); word-break: keep-all; }
         .zp-sub { font-size: .8rem; font-weight: 800; color: #5f8c86; background: #e6f4f1; border-radius: 99px; padding: 2px 9px; white-space: nowrap; }
         .zp-x { margin-left: auto; flex: none; width: 30px; height: 30px; border: 0; border-radius: 8px; background: #fde8e8; color: #d04545; font-weight: 900; font-size: .8rem; }
-        .zp-card .zp-edit input { margin-top: 0; padding: 7px 9px; font-size: .9rem; min-width: 0; }
+        .zp-card .zp-edit input { margin-top: 0; padding: 7px 9px; font-size: 16px; min-width: 0; }
         .zp-card .zp-edit .zp-in-name { flex: 1 1 45%; }
         .zp-card .zp-edit .zp-in-sub { flex: 1 1 55%; }
         .zp-add { display: block; width: 100%; margin: 8px 0 0; padding: 9px 0; border: 1.5px dashed #9fd2c8; border-radius: 10px; background: transparent; color: #2b8a76; font-weight: 900; font-size: .9rem; }
         .zp-person { margin-top: 8px; padding: 6px; background: #fff; border-radius: 12px; border: 1.5px solid var(--line); }
         .zp-person .zp-row { margin-top: 0; border: 0; padding: 2px 0 2px 6px; }
-        .zp-card .zp-person .zp-memo { margin-top: 4px; padding: 7px 10px; font-size: .88rem; background: #f7fbfa; border-color: #e3eeec; border-radius: 9px; }
+        .zp-card .zp-person .zp-memo { margin-top: 4px; padding: 7px 10px; font-size: 16px; background: #f7fbfa; border-color: #e3eeec; border-radius: 9px; }
         .zp-block .zp-add { margin-bottom: 10px; }
         .zp-card textarea { resize: vertical; line-height: 1.5; }
         .zp-card textarea::placeholder, .zp-card input::placeholder { color: #aab7ba; }
@@ -2446,7 +2446,15 @@
         .zp-btns .btn-save { margin: 0; }
         .zp-draft { border: 2px solid #23a58d; background: #fff; color: #1d8a76; border-radius: 14px; font-weight: 900; font-size: 1rem; }
         .zp-card[hidden] { display: none; }
+        /* 확대·축소 없이 위아래로만 (두 번 톡 확대도 막음) */
+        html, body { touch-action: pan-x pan-y; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+        button, a, input, select, textarea, label { touch-action: manipulation; }
     </style>
+    <script>
+        // 아이폰은 user-scalable=no를 무시하므로 손가락 확대 동작을 직접 막습니다.
+        ['gesturestart', 'gesturechange', 'gestureend'].forEach((t) => document.addEventListener(t, (e) => e.preventDefault(), { passive: false }));
+        document.addEventListener('touchmove', (e) => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
+    </script>
 </head>
 
 <body>
