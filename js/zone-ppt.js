@@ -62,11 +62,14 @@ export function recordFromStats(stats, activity) {
 }
 
 // 우선순위: 월간보고 → 앱 도입 전 자료 → 출석 기록으로 계산
+export const monthRecord = (key, { reportOf, baseline, computed }) =>
+  recordFromReport(reportOf(key)) || baseline?.months?.[key] || computed(key);
+
 export function buildHistory({ statsMonth, reportOf, baseline, computed }) {
   const months = {};
   tableMonthKeys(statsMonth).forEach((key) => {
     if (key > statsMonth) return;
-    const record = recordFromReport(reportOf(key)) || baseline?.months?.[key] || computed(key);
+    const record = monthRecord(key, { reportOf, baseline, computed });
     if (record) months[key] = record;
   });
   return months;

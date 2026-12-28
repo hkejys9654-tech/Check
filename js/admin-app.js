@@ -37,8 +37,9 @@ import { isHangulName } from './user-profile.js?v=2026.11.30-login';
 import { switchDistrictRoster } from './roster-switch.js';
 import { calculateMonthlyFormStats } from './google-form-utils.js';
 import { livePresent, monthLabel as zoneMonthLabel, presentOf } from './zone-present.js?v=2026.12.28-host';
-import { activityLines, buildHistory, buildZonePresentationPpt, recordFromStats, reportWithLiveCounts, tableMonthKeys } from './zone-ppt.js?v=2026.12.28-host';
+import { activityLines, buildHistory, buildZonePresentationPpt, monthRecord, recordFromStats, reportWithLiveCounts, tableMonthKeys } from './zone-ppt.js?v=2026.12.28-gyogu';
 import { ZONE_BASELINE_STATS } from './zone-baseline.js';
+import { gyoguChartHtml, gyoguSeries, lastMonths } from './gyogu-stats.js?v=2026.12.28-gyogu';
 const ADMIN_PIN = '0000';
 let pinInput = '',
   pinCallback = null,
@@ -272,6 +273,10 @@ async function switchAllRosters(errors) {
 async function loadAll(options = {}) {
   const scope = options.scope || currentDataScope();
   const force = options.force === true;
+  if (force) { // 새로고침하거나 기록을 고치면 지난달 그래프도 다시 받습니다.
+    gyoguPast.activities = null;
+    gyoguPast.subs.clear();
+  }
   setLoading();
 
   const tasks = [];
@@ -1196,11 +1201,68 @@ function renderDistrictsPage() {
       return `<tr class="tap" data-district="${escapeHtml(row.district)}"><td class="left">${escapeHtml(row.district)}</td><td>${avg('주일말씀')}</td><td>${avg('수요말씀')}</td><td>${avg('구역모임')}</td><td>${row.total || '—'}</td><td>${chip}</td></tr>`;
     })
     .join('');
-  wrap.innerHTML = `${tabs}<table class="t"><thead><tr><th class="left">구역</th><th>주일</th><th>수요</th><th>구역모임</th><th>총원</th><th>상태</th></tr></thead><tbody>${body}</tbody></table><p class="hint">숫자는 평균 출석 인원이에요. 구역을 누르면 명단과 자세한 내용을 볼 수 있어요.</p>`;
+  wrap.innerHTML = `${tabs}<table class="t"><thead><tr><th class="left">구역</th><th>주일</th><th>수요</th><th>구역모임</th><th>총원</th><th>상태</th></tr></thead><tbody>${body}</tbody></table><p class="hint">숫자는 평균 출석 인원이에요. 구역을 누르면 명단과 자세한 내용을 볼 수 있어요.</p><div id="gyogu-stats"></div>`;
   wrap.querySelectorAll('[data-gyogu]').forEach((b) => (b.onclick = () => { currentGyogu = Number(b.dataset.gyogu); renderDistrictsPage(); }));
   wrap.querySelectorAll('[data-district]').forEach((tr) =>
     (tr.onclick = () => showPage('district', { district: tr.dataset.district })),
   );
+  renderGyoguStats();
+}
+// ── 교구별 매월 출석 그래프 ──
+const gyoguPast = { activities: null, subs: new Map() }; // 지난달들 자료 (한 번 받아두고 씀)
+let gyoguLoad = 0;
+function gyoguRecordOf(district, key) {
+  const activityOf = (k) => getMonthlyActivity(district, k)
+    || gyoguPast.activities.find((x) => x.구역 === district && x.월 === k) || null;
+  return monthRecord(key, {
+    reportOf: (k) => reportOf(activityOf(k)),
+    baseline: ZONE_BASELINE_STATS[district],
+    computed: (k) => {
+      const rows = (submissionCache.get(k) || submissionCache.get('all') || gyoguPast.subs.get(k) || [])
+        .filter((r) => (r.구역 || r._pathDistrict) === district && String(r.날짜 || '').startsWith(k));
+      if (!rows.length) return null;
+      return recordFromStats(calculateMonthlyFormStats({
+        district,
+        month: k,
+        submissions: rows.map((r) => ({ ...r, 구역: district })),
+        roster: rosterMembers(district),
+        rosterTotal: activeRosterMembers(district).length,
+        monthlyActivity: activityOf(k),
+        isExcluded: (date) => statsExcluded.has(date),
+      }), activityOf(k));
+    },
+  });
+}
+async function renderGyoguStats() {
+  const box = document.getElementById('gyogu-stats');
+  if (!box) return;
+  const turn = ++gyoguLoad;
+  const months = lastMonths(elMonth.value);
+  const need = months.filter((k) => k <= localMonthKey() && !submissionCache.has(k) && !submissionCache.has('all') && !gyoguPast.subs.has(k));
+  try {
+    if (!gyoguPast.activities || need.length) {
+      box.innerHTML = '<div class="empty-msg">불러오는 중…</div>';
+      const [activities] = await Promise.all([
+        gyoguPast.activities || fetchAdminMonthlyActivities('all'),
+        ...need.map(async (k) => {
+          const rows = await fetchAdminSubmissions(k);
+          if (rows.loadWarnings?.length) throw new Error(rows.loadWarnings.join(', ')); // 일부만 받은 숫자는 보여주지 않습니다.
+          gyoguPast.subs.set(k, rows);
+        }),
+      ]);
+      gyoguPast.activities = activities;
+    }
+  } catch (e) {
+    console.warn('gyogu stats failed', e);
+    if (turn === gyoguLoad) box.innerHTML = emptyMsg('불러오지 못했어요. 새로고침해주세요.');
+    return;
+  }
+  if (turn !== gyoguLoad || !box.isConnected) return; // 그사이 다른 교구·달을 눌렀으면 그쪽을 따릅니다.
+  const districts = ALL_DISTRICTS.filter((d) => Math.floor(parseInt(d, 10) / 10) === currentGyogu);
+  const meets = gyoguSeries({ districts, months, recordOf: gyoguRecordOf });
+  const total = districts.reduce((n, d) => n + activeRosterMembers(d).length, 0);
+  const partial = meets.some((m) => m.points.some((p) => p.value !== null && p.missing.length));
+  box.innerHTML = `<div class="gy-title">${currentGyogu}교구 매월 출석<span>총원 ${total}명</span></div>${meets.map(gyoguChartHtml).join('')}${partial ? '<div class="gy-key"><i></i>안 낸 구역이 있는 달</div>' : ''}`;
 }
 // ── 구역 상세: 명단 (관리자가 바로 넣고·빼고·옮김) ──
 function rosterCardHtml(district) {
