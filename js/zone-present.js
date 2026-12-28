@@ -100,6 +100,21 @@ export function needsResubmit(saved, draft) {
   return !!saved && !!draft && String(draft.저장일시 || '') > String(saved.제출일시 || '');
 }
 
+// 임시저장만 하고 아직 안 낸 글이 있는지
+export function hasUnsentDraft(activity) {
+  const draft = draftOf(activity);
+  const saved = presentOf(activity);
+  return !!draft && (!saved || needsResubmit(saved, draft));
+}
+
+// 1~10일에 지난달 글이 임시저장만 되어 있으면 지난달 화면을 이어서 엽니다. 내고 나면 이번 달로 넘어갑니다.
+export async function resolvePresentMonth(load, today = new Date()) {
+  const month = pickPresentMonth(today);
+  if (today.getDate() > 10) return month;
+  const last = shiftMonthKey(month, -1);
+  return hasUnsentDraft(await load(last)) ? last : month;
+}
+
 function contentOf(district, presentMonth, values, author) {
   return {
     구역: district,
@@ -123,8 +138,8 @@ function contentOf(district, presentMonth, values, author) {
 
 export function buildZonePresent({ district, presentMonth, values, author = '', now = new Date() }) {
   if (!district) throw new Error('구역을 확인해주세요.');
-  if (!clean(values.meet)) throw new Error(`${monthLabel(presentMonth)} 구역모임 장소를 적어주세요.`);
-  if (!clean(values.pmeet)) throw new Error(`${monthLabel(planMonthOf(presentMonth))} 구역모임 장소를 적어주세요.`);
+  if (!clean(values.meet)) throw new Error(`${monthLabel(presentMonth)} 구역모임 주관을 적어주세요.`);
+  if (!clean(values.pmeet)) throw new Error(`${monthLabel(planMonthOf(presentMonth))} 구역모임 주관을 적어주세요.`);
   return {
     ...contentOf(district, presentMonth, values, author),
     제출일시: now.toISOString(),
@@ -295,12 +310,15 @@ export function initZonePresent({ root = document, getDistrict, getAuthor = () =
   };
 
   async function refresh() {
-    presentMonth = pickPresentMonth();
-    label.textContent = `${monthLabel(presentMonth)} 구역발표`;
+    const district = getDistrict();
     try {
-      const activity = await loadActivity(getDistrict(), presentMonth);
+      const month = await resolvePresentMonth((m) => loadActivity(district, m));
+      const activity = await loadActivity(district, month);
+      if (getDistrict() !== district) return; // 그사이 다른 구역을 골랐으면 그쪽을 따릅니다.
+      presentMonth = month;
       paintBadge(presentOf(activity), draftOf(activity));
     } catch {
+      label.textContent = `${monthLabel(presentMonth)} 구역발표`;
       badge.textContent = '확인 불가';
       badge.classList.remove('done');
     }
@@ -308,15 +326,17 @@ export function initZonePresent({ root = document, getDistrict, getAuthor = () =
 
   async function open() {
     const district = getDistrict();
-    presentMonth = pickPresentMonth(); // 앱을 켜둔 채 달이 바뀌었을 수 있어서 열 때마다 다시 봅니다.
-    formMonth = presentMonth;
+    const useMonth = (month) => {
+      presentMonth = month;
+      formMonth = month;
+      label.textContent = `${monthLabel(month)} 구역발표`;
+      root.getElementById('zone-present-title').textContent = `${monthLabel(month)} 구역발표`;
+      root.getElementById('zp-act-title').textContent = `${monthLabel(month)} 활동사항`;
+      root.getElementById('zp-plan-title').textContent = `${monthLabel(planMonthOf(month))} 계획사항`;
+      root.getElementById('zp-stats-title').textContent = `${monthLabel(shiftMonthKey(month, -1))} 월간보고에서 자동`;
+    };
     cleanMark = null;
-    label.textContent = `${monthLabel(formMonth)} 구역발표`;
-    const prev = shiftMonthKey(formMonth, -1);
-    root.getElementById('zone-present-title').textContent = `${monthLabel(formMonth)} 구역발표`;
-    root.getElementById('zp-act-title').textContent = `${monthLabel(formMonth)} 활동사항`;
-    root.getElementById('zp-plan-title').textContent = `${monthLabel(planMonthOf(formMonth))} 계획사항`;
-    root.getElementById('zp-stats-title').textContent = `${monthLabel(prev)} 월간보고에서 자동`;
+    useMonth(presentMonth);
     FIELDS.forEach((k) => (input(k).value = ''));
     paintLists(null);
     const fixNote = root.getElementById('zp-fix');
@@ -325,7 +345,12 @@ export function initZonePresent({ root = document, getDistrict, getAuthor = () =
     draftBtn.disabled = true;
     modal.classList.add('show');
     try {
-      const [activity, before] = await Promise.all([loadActivity(district, formMonth), loadActivity(district, prev)]);
+      // 앱을 켜둔 채 달이 바뀌었을 수 있어서 열 때마다 달을 다시 봅니다.
+      useMonth(await resolvePresentMonth((m) => loadActivity(district, m)));
+      const [activity, before] = await Promise.all([
+        loadActivity(district, formMonth),
+        loadActivity(district, shiftMonthKey(formMonth, -1)),
+      ]);
       const saved = presentOf(activity);
       const values = prefillZonePresent({ saved, draft: draftOf(activity), previous: presentOf(before) });
       FIELDS.forEach((k) => (input(k).value = values[k]));
@@ -406,6 +431,7 @@ export function initZonePresent({ root = document, getDistrict, getAuthor = () =
         cleanMark = null;
         modal.classList.remove('show');
         alert('제출했어요.');
+        if (formMonth !== pickPresentMonth()) refresh(); // 지난달 걸 냈으면 이번 달로 넘어갑니다.
       }
       onSaved();
       return true;

@@ -183,10 +183,10 @@ export function activityLines(p, presentMonth, { compact = false, compactEv = co
     lines.forEach((t) => out.push({ kind: 'sub', text: `      - ${t}` }));
   };
   const gap = () => out.push({ kind: 'blank', text: '', soft: true });
-  const place = (a, b) => `${a || ''}              - 조모임 장소 : ${b || ''}`;
+  const place = (a, b) => `${a || ''}              - 조모임 주관 : ${b || ''}`;
   out.push({ kind: 'head', text: `■ ${mLabel(presentMonth)} 활동사항` });
   out.push({ kind: 'blank', text: '' });
-  item('1. 구역모임 장소', place(p.구역모임장소, p.조모임장소));
+  item('1. 구역모임 주관', place(p.구역모임장소, p.조모임장소));
   gap();
   // 상황을 적은 사람이 있으면 같은 상황끼리 묶어 한 줄씩: 홍길동(김철수D), 박영수 : 대집회 참석
   // 사람이 많으면(compact) 묶음들을 한 문단으로 이어 씁니다.
@@ -219,7 +219,7 @@ export function activityLines(p, presentMonth, { compact = false, compactEv = co
   out.push({ kind: 'blank', text: '', soft: true });
   out.push({ kind: 'head', text: `■ ${mLabel(shiftMonthKey(presentMonth, 1))} 계획사항`, plan: true });
   out.push({ kind: 'blank', text: '' });
-  item('1. 구역모임 장소', place(p.계획구역모임장소, p.계획조모임장소));
+  item('1. 구역모임 주관', place(p.계획구역모임장소, p.계획조모임장소));
   gap();
   item('2. 심방 계획', '', multiLines(p.계획심방));
   item('3. 전도 계획', '', multiLines(p.계획전도));

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildZoneDraft, buildZonePresent, evangelismText, livePresent, needsResubmit, pickPresentMonth, prefillZonePresent, secondSaturday, planLines, visitText } from '../js/zone-present.js';
+import { buildZoneDraft, buildZonePresent, evangelismText, livePresent, needsResubmit, pickPresentMonth, resolvePresentMonth, prefillZonePresent, secondSaturday, planLines, visitText } from '../js/zone-present.js';
 import { activityLines, buildHistory, fitActivity, recordFromReport, reportWithLiveCounts, tableMonthKeys } from '../js/zone-ppt.js';
 
 test('둘째 토요일', () => {
@@ -130,4 +130,17 @@ test('낸 뒤 임시저장만 하면 다시 제출 필요', () => {
   assert.equal(needsResubmit(saved, { 저장일시: '2026-12-09T00:00:00Z' }), false);
   assert.equal(needsResubmit(saved, null), false);
   assert.equal(needsResubmit(null, { 저장일시: '2026-12-11T00:00:00Z' }), false);
+});
+
+test('1~10일에는 임시저장만 한 지난달 글을 이어서 엶', async () => {
+  const draft = { 구역발표임시: { 저장일시: '2026-12-28T00:00:00Z' } };
+  const sent = { 구역발표: { 제출일시: '2026-12-29T00:00:00Z' }, 구역발표임시: null };
+  const again = { 구역발표: { 제출일시: '2026-12-20T00:00:00Z' }, ...draft };
+  const on = (day, activity) => resolvePresentMonth(async (m) => (m === '2026-12' ? activity : null), new Date(2027, 0, day));
+  assert.equal(await on(1, draft), '2026-12');
+  assert.equal(await on(10, draft), '2026-12');
+  assert.equal(await on(11, draft), '2027-01');
+  assert.equal(await on(1, sent), '2027-01');
+  assert.equal(await on(1, again), '2026-12');
+  assert.equal(await on(1, null), '2027-01');
 });
