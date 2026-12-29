@@ -2445,6 +2445,15 @@
         .zp-btns { display: grid; grid-template-columns: 1fr 1.6fr; gap: 8px; }
         .zp-btns .btn-save { margin: 0; }
         .zp-draft { border: 2px solid #23a58d; background: #fff; color: #1d8a76; border-radius: 14px; font-weight: 900; font-size: 1rem; }
+        /* 활동사항은 민트, 계획사항은 연보라 제목 띠 */
+        .zp-act, .zp-plan { overflow: hidden; }
+        .zp-act h3, .zp-plan h3 { margin: -14px -14px 12px; padding: 12px 14px; font-size: 1.08rem; }
+        .zp-act { border-color: #a9dfd3; }
+        .zp-act h3 { background: #a9dfd3; color: #0f5a4c; }
+        .zp-plan { border-color: #cfc1f2; }
+        .zp-plan h3 { background: #cfc1f2; color: #46338a; }
+        .zp-plan label { color: #5d5480; }
+        .zp-plan input, .zp-plan textarea { border-color: #ddd5f3; }
         .zp-card[hidden] { display: none; }
         #update-modal .update-item-title { font-size: 1rem; }
         #update-modal .update-item-text { font-size: .9rem; word-break: keep-all; }
@@ -2707,7 +2716,7 @@
             <button class="close-modal" type="button">&times;</button>
         </div>
         <div class="zp-fix" id="zp-fix" hidden></div>
-        <section class="zp-card">
+        <section class="zp-card zp-act">
             <h3 id="zp-act-title">12월 활동사항</h3>
             <div class="zp-two">
                 <label>구역모임 주관<input id="zp-meet" type="text" placeholder="예: 홍길동B 가정"></label>
@@ -2726,7 +2735,7 @@
             <label>성도 근황<textarea id="zp-news" rows="3" placeholder="예: 김영희S 아들 결혼 (12/28)&#10;예: 이철수B 수술 후 회복 중"></textarea></label>
             <label>기타<textarea id="zp-etc" rows="2" placeholder="예: 구역 송년 모임 (12/27, 교회 식당)"></textarea></label>
         </section>
-        <section class="zp-card">
+        <section class="zp-card zp-plan">
             <h3 id="zp-plan-title">1월 계획사항</h3>
             <div class="zp-two">
                 <label>구역모임 주관<input id="zp-pmeet" type="text" placeholder="예: 이철수B 가정"></label>
