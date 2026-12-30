@@ -28,6 +28,15 @@ export function formatByCat(counts) {
   return CAT_NAMES.map((cat) => `${cat} ${Number(counts?.[cat]) || 0}명`).join(', ');
 }
 
+// 제출 전 확인용 요약: 주일·수요·구역모임을 세 칸으로 나란히
+const SHORT_CATS = { 은장회: '은장', 봉사회: '봉사', 어머니회: '어머니', 청년회: '청년' };
+export function summaryHtml(stats) {
+  const num = (v) => Number(v) || 0;
+  const box = (name, total, counts) => `<div class="mr-box"><small>${name}</small><strong>${num(total)}</strong>${CAT_NAMES.map((cat) => `<p><span>${SHORT_CATS[cat] || cat}</span><b>${num(counts?.[cat])}</b></p>`).join('')}</div>`;
+  return `<div class="mr-top"><b>출석 평균</b><span>총원 ${num(stats?.total)}명</span></div><div class="mr-boxes">${
+    box('주일', stats?.sunday, stats?.sundayByCat)}${box('수요', stats?.wednesday, stats?.wednesdayByCat)}${box('구역모임', stats?.gathering, stats?.gatheringByCat)}</div>`;
+}
+
 export function buildMonthlyReport({ district, month, author, stats, evangelism, visits, now = new Date() }) {
   const ev = nonNegativeInt(evangelism);
   const vi = nonNegativeInt(visits);
@@ -85,8 +94,6 @@ export function initMonthlyReport({ root = document, storage = localStorage, get
   const items = root.getElementById('monthly-report-items');
   const evInput = root.getElementById('monthly-report-evangelism');
   const viInput = root.getElementById('monthly-report-visits');
-  const evHint = root.getElementById('monthly-report-evangelism-hint');
-  const viHint = root.getElementById('monthly-report-visits-hint');
   const status = root.getElementById('monthly-report-status');
   const submitBtn = root.getElementById('btn-monthly-report-submit');
   let stats = null;
@@ -141,16 +148,6 @@ export function initMonthlyReport({ root = document, storage = localStorage, get
     }
   }
 
-  const row = (label, value) => {
-    const wrap = root.createElement('div');
-    wrap.className = 'monthly-report-item';
-    const dt = root.createElement('dt');
-    dt.textContent = label;
-    const dd = root.createElement('dd');
-    dd.textContent = value;
-    wrap.append(dt, dd);
-    return wrap;
-  };
 
   // 명단에 이름이 있으면 그 수로 고정합니다. (구역발표 PPT도 명단 수를 쓰므로 숫자가 서로 달라지지 않게)
   const lockCount = (el, count) => {
@@ -171,8 +168,6 @@ export function initMonthlyReport({ root = document, storage = localStorage, get
     lockCount(evInput, 0);
     lockCount(viInput, 0);
     if (month > localMonthKey()) {
-      evHint.textContent = '';
-      viHint.textContent = '';
       setBusy(false);
       setStatus(FUTURE_TEXT, true);
       return;
@@ -184,26 +179,14 @@ export function initMonthlyReport({ root = document, storage = localStorage, get
       if (myRevision !== revision) return;
       stats = nextStats;
       existing = reportOf(activity);
-      items.append(
-        row('구역', district),
-        row('주일말씀 평균', `${stats.sunday}명`),
-        row('주일말씀 회별', formatByCat(stats.sundayByCat)),
-        row('수요말씀 평균', `${stats.wednesday}명`),
-        row('수요말씀 회별', formatByCat(stats.wednesdayByCat)),
-        row('구역모임 평균', `${stats.gathering}명`),
-        row('구역모임 회별', formatByCat(stats.gatheringByCat)),
-        row('총원', `${stats.total}명`),
-      );
+      items.innerHTML = summaryHtml(stats);
       evInput.value = existing ? existing.전도 : stats.evangelism;
       viInput.value = existing ? existing.심방 : stats.visits;
-      evHint.textContent = `월간 기록에 적은 이름 ${stats.evangelism}명`;
-      viHint.textContent = `월간 기록에 적은 이름 ${stats.visits}명`;
       lockCount(evInput, stats.evangelism);
       lockCount(viInput, stats.visits);
-      const locked = evInput.readOnly && viInput.readOnly;
       setStatus(existing
         ? `이미 제출했어요 (${new Date(existing.제출일시).toLocaleDateString('ko-KR')}). 다시 제출하면 새 숫자로 바뀌어요.`
-        : `숫자를 확인하고 제출하기를 눌러주세요.${locked ? '' : ' 전도·심방은 직접 고칠 수 있어요.'}`);
+        : '');
     } catch (err) {
       if (myRevision !== revision) return;
       console.warn('monthly report preview failed', err);

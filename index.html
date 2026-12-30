@@ -2180,14 +2180,17 @@
         .monthly-report-counts input {
             width: 100%; padding: 11px 12px; border: 1.5px solid var(--line); border-radius: 11px; font-size: 1rem; background: white;
         }
-        .monthly-report-preview { margin-top: 14px; padding: 4px 12px; border: 1px solid var(--line); border-radius: 12px; background: #f8feff; }
+        .monthly-report-preview { margin-top: 16px; }
         .monthly-report-preview:empty { display: none; }
-        .monthly-report-item { display: flex; justify-content: space-between; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--line); }
-        .monthly-report-item:last-child { border-bottom: 0; }
-        .monthly-report-item dt { font-size: .82rem; color: #628284; flex-shrink: 0; }
-        .monthly-report-item dd { font-weight: 850; font-size: .86rem; text-align: right; overflow-wrap: anywhere; }
+        .mr-top { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; font-size: .95rem; font-weight: 950; color: var(--navy); }
+        .mr-top span { font-size: .9rem; color: #1d8a76; }
+        .mr-boxes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+        .mr-box { padding: 11px 10px 4px; background: #fff; border: 1.5px solid var(--line); border-radius: 14px; text-align: center; }
+        .mr-box small { display: block; font-size: .88rem; font-weight: 900; color: var(--navy); white-space: nowrap; }
+        .mr-box strong { display: block; margin: 2px 0 6px; font-size: 1.7rem; font-weight: 1000; color: #0f6a58; }
+        .mr-box p { display: flex; justify-content: space-between; align-items: center; margin: 0; padding: 8px 2px; border-top: 1px solid var(--line); font-size: .9rem; line-height: 1.2; font-weight: 750; color: #628284; white-space: nowrap; }
+        .mr-box p b { font-size: .98rem; font-weight: 900; color: #2a4b4f; }
         .monthly-report-counts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 4px; }
-        .monthly-report-counts small { display: block; margin-top: 4px; font-size: .72rem; color: #819fa2; }
         #monthly-report-status.is-error { color: var(--danger); }
         #btn-monthly-report-submit { margin-top: 10px; }
 
@@ -2386,7 +2389,6 @@
         #monthly-report-modal .modal-header { position: sticky; top: calc(-16px - env(safe-area-inset-top)); z-index: 2; background: #f5fbfb; margin: calc(-16px - env(safe-area-inset-top)) -18px 8px; padding: calc(16px + env(safe-area-inset-top)) 18px 10px; }
         #monthly-report-modal * { max-width: 100%; }
         #monthly-report-modal .modal-header { max-width: none; } /* 양옆 여백까지 채워야 X가 오른쪽 끝에 옴 */
-        #monthly-report-modal .monthly-report-item dd { min-width: 0; }
         body.report-open { overflow: hidden; }
 
         .weekday-box { max-width: 380px; text-align: center; padding: 24px 20px 18px; }
@@ -2780,17 +2782,15 @@
             <label for="monthly-report-author">작성자 이름</label>
             <input id="monthly-report-author" type="text" placeholder="작성자 이름" autocomplete="name">
         </div>
-        <dl class="monthly-report-preview" id="monthly-report-items"></dl>
+        <div class="monthly-report-preview" id="monthly-report-items"></div>
         <div class="monthly-report-counts">
             <div>
                 <label for="monthly-report-evangelism">전도</label>
                 <input id="monthly-report-evangelism" type="number" min="0" max="999" inputmode="numeric">
-                <small id="monthly-report-evangelism-hint"></small>
             </div>
             <div>
                 <label for="monthly-report-visits">심방</label>
                 <input id="monthly-report-visits" type="number" min="0" max="999" inputmode="numeric">
-                <small id="monthly-report-visits-hint"></small>
             </div>
         </div>
         <p class="help-text" id="monthly-report-status" role="status" aria-live="polite"></p>
@@ -3053,6 +3053,6 @@
 
 <div class="prayer-capture-root" id="prayer-capture-root"></div>
 
-<script type="module" src="./js/index-app.js?v=2026.12.28-notice"></script>
+<script type="module" src="./js/index-app.js?v=2026.12.30-report"></script>
 </body>
 </html>

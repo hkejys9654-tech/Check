@@ -46,3 +46,12 @@ test('아직 오지 않은 달은 보고할 수 없다', () => {
   assert.throws(() => buildMonthlyReport({ ...base, month: '2027-03' }), /오지 않은/);
   assert.equal(buildMonthlyReport({ ...base, month: '2026-12' }).월, '2026-12');
 });
+
+test('요약은 세 칸: 평균과 회별 숫자', async () => {
+  const { summaryHtml } = await import('../js/monthly-report.js');
+  const html = summaryHtml({ total: 29, sunday: 23, sundayByCat: { 은장회: 4, 봉사회: 7, 어머니회: 8, 청년회: 6 }, wednesday: 10, gathering: 0 });
+  assert.equal((html.match(/mr-box"/g) || []).length, 3);
+  assert.match(html, /총원 29명/);
+  assert.match(html, /<strong>23<\/strong><p><span>은장<\/span><b>4<\/b>/);
+  assert.doesNotMatch(html, /undefined|NaN/);
+});
