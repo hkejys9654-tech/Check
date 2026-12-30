@@ -2385,6 +2385,7 @@
         @keyframes sheetUp { from { transform: translateY(24px); opacity: 0; } to { transform: none; opacity: 1; } }
         #monthly-report-modal .modal-header { position: sticky; top: calc(-16px - env(safe-area-inset-top)); z-index: 2; background: #f5fbfb; margin: calc(-16px - env(safe-area-inset-top)) -18px 8px; padding: calc(16px + env(safe-area-inset-top)) 18px 10px; }
         #monthly-report-modal * { max-width: 100%; }
+        #monthly-report-modal .modal-header { max-width: none; } /* 양옆 여백까지 채워야 X가 오른쪽 끝에 옴 */
         #monthly-report-modal .monthly-report-item dd { min-width: 0; }
         body.report-open { overflow: hidden; }
 
@@ -2432,7 +2433,7 @@
         .zp-name { font-size: .94rem; font-weight: 900; color: var(--navy); word-break: keep-all; }
         .zp-sub { font-size: .8rem; font-weight: 800; color: #5f8c86; background: #e6f4f1; border-radius: 99px; padding: 2px 9px; white-space: nowrap; }
         .zp-x { margin-left: auto; flex: none; width: 30px; height: 30px; border: 0; border-radius: 8px; background: #fde8e8; color: #d04545; font-weight: 900; font-size: .8rem; }
-        .zp-card .zp-edit input { margin-top: 0; padding: 7px 9px; font-size: 16px; min-width: 0; }
+        .zp-card .zp-edit input { margin-top: 0; min-height: 44px; padding: 7px 9px; font-size: 16px; min-width: 0; }
         .zp-card .zp-edit .zp-in-name { flex: 1 1 45%; }
         .zp-card .zp-edit .zp-in-sub { flex: 1 1 55%; }
         .zp-add { display: block; width: 100%; margin: 8px 0 0; padding: 9px 0; border: 1.5px dashed #9fd2c8; border-radius: 10px; background: transparent; color: #2b8a76; font-weight: 900; font-size: .9rem; }
@@ -2455,6 +2456,9 @@
         .zp-plan label { color: #5d5480; }
         .zp-plan input, .zp-plan textarea { border-color: #ddd5f3; }
         .zp-card[hidden] { display: none; }
+        /* 아이폰은 월·날짜 칸을 자기 모양대로 그려서 화면 밖으로 넘칩니다. 기본 모양을 꺼서 칸 너비를 지키게 합니다. */
+        .modal input[type="month"], .modal input[type="date"] { -webkit-appearance: none; appearance: none; min-width: 0; max-width: 100%; min-height: 44px; }
+        .modal input[type="month"]::-webkit-date-and-time-value, .modal input[type="date"]::-webkit-date-and-time-value { margin: 0; text-align: left; white-space: nowrap; }
         #update-modal .update-item-title { font-size: 1rem; }
         #update-modal .update-item-text { font-size: .9rem; word-break: keep-all; }
         .zp-ask { position: fixed; inset: 0; z-index: 5; display: grid; place-items: center; padding: 24px; background: rgba(20, 45, 48, .45); }
