@@ -822,60 +822,75 @@ function renderMonthly() {
 function reportFor(district, month = elMonth.value) {
   return reportOf(getMonthlyActivity(district, month));
 }
-// 주일말씀 평균 출석: 그 기간 주일 날짜마다 전 구역 출석을 더한 뒤, 날짜 수로 나눕니다. (집회·제외일 뺌)
-function sundayAverage(prefix, type = '주일말씀') {
-  const rows = allSubmissions.filter((s) => s.날짜 && s.날짜.startsWith(prefix) && s.모임 === type && !isStatExcluded(s));
-  const dates = new Set(rows.map((s) => s.날짜));
-  if (!dates.size) return null;
-  return rows.reduce((a, s) => a + getSubmissionTotal(s), 0) / dates.size;
-}
 function rosterTotalAll() {
   return ALL_DISTRICTS.reduce((n, d) => n + activeRosterMembers(d).length, 0);
 }
-function ensurePeriodLoaded(scope) {
-  if (!scope || submissionCache.has(scope) || submissionCache.has('all')) return;
-  fetchAdminSubmissions(scope)
-    .then((rows) => {
-      submissionCache.set(scope, rows);
-      rebuildCachedCollections();
-      renderHome();
-    })
-    .catch(() => {});
+// ── 홈 맨 위 숫자·그래프: 누른 모임(주일·수요·구역모임)이 크게 나옵니다. 월간보고·교구 그래프와 같은 숫자를 씁니다.
+let homeMeet = 'sunday';
+let homeTurn = 0;
+async function renderHomeStats() {
+  const turn = ++homeTurn;
+  const v = elMonth.value;
+  const year = isYearView(v);
+  const prefix = periodPrefix(v);
+  const hero = document.getElementById('home-hero');
+  const sub = document.getElementById('home-sub');
+  const trend = document.getElementById('home-trend');
+  const yearMonths = (y) => Array.from({ length: 12 }, (_, i) => `${y}-${String(i + 1).padStart(2, '0')}`);
+  const months = year ? yearMonths(prefix) : [shiftMonthKey(prefix, -1), prefix];
+  try {
+    if (needsGyoguData(months)) {
+      hero.innerHTML = '<div class="loading">불러오는 중...</div>';
+      sub.innerHTML = '';
+      trend.hidden = true;
+      await loadGyoguData(months);
+    }
+  } catch (e) {
+    console.warn('home stats failed', e);
+    if (turn === homeTurn) hero.innerHTML = '<div class="loading">불러오지 못했어요. 새로고침해주세요.</div>';
+    return;
+  }
+  if (turn !== homeTurn) return;
+  const meets = gyoguSeries({ districts: ALL_DISTRICTS, months, recordOf: gyoguRecordOf }).map((m) => {
+    const at = (key) => m.points.find((p) => p.month === key) || { month: key, value: null, missing: [] };
+    if (!year) return { ...m, value: at(prefix).value, now: at(prefix), before: at(months[0]) };
+    const have = m.points.filter((p) => p.value !== null);
+    return { ...m, all: months.map(at), value: m.average ?? (have.length ? Math.round(have.reduce((n, p) => n + p.value, 0) / have.length) : null) };
+  });
+  const big = meets.find((m) => m.key === homeMeet) || meets[0];
+  const total = rosterTotalAll();
+  let delta = '';
+  // 빠진 구역이 있는 달과 비교하면 늘고 준 게 틀리게 보이므로, 둘 다 다 모였을 때만 보여줍니다.
+  if (!year && big.value !== null && big.before.value !== null && !big.now.missing.length && !big.before.missing.length) {
+    const d = big.value - big.before.value;
+    delta = `<span class="delta">지난달보다 ${d === 0 ? '같음' : `${Math.abs(d)}명 ${d > 0 ? '↑' : '↓'}`}</span>`;
+  }
+  const people = (n) => (n === null ? '—' : `${n}명`);
+  hero.innerHTML = `<small>${year ? `${prefix}년` : `${Number(prefix.slice(5))}월`} ${big.label} 평균 출석</small>
+    <div class="big"><b>${people(big.value)}</b>${delta}</div>
+    <div class="ratio">${big.value !== null && total ? `전체 ${total}명 중 ${Math.round((big.value / total) * 100)}%` : ''}</div>`;
+  sub.innerHTML = meets
+    .filter((m) => m !== big)
+    .map((m) => `<button type="button" data-meet="${m.key}"><small>${m.label} 평균</small><b>${people(m.value)}</b></button>`)
+    .join('');
+  sub.querySelectorAll('[data-meet]').forEach((btn) => (btn.onclick = () => {
+    homeMeet = btn.dataset.meet;
+    renderHomeStats();
+  }));
+  trend.hidden = !year;
+  if (year) {
+    const max = Math.max(1, ...big.all.map((p) => p.value || 0));
+    const partial = big.all.some((p) => p.value !== null && p.missing.length);
+    trend.innerHTML = `<div class="card-title">월별 ${big.label} 평균</div><div class="trend">${big.all
+      .map((p, i) => `<div class="bar ${p.value === null ? 'empty' : p.missing.length ? 'part' : ''}"><b>${p.value ?? ''}</b><span style="height:${p.value === null ? 3 : Math.max(6, Math.round((p.value / max) * 84))}px"></span><em>${i + 1}월</em></div>`)
+      .join('')}</div>${partial ? '<div class="gy-key"><i></i>안 낸 구역이 있는 달</div>' : ''}`;
+  }
 }
 function renderHome() {
   const v = elMonth.value;
   const year = isYearView(v);
   const prefix = periodPrefix(v);
-  const prevPrefix = year ? String(Number(prefix) - 1) : shiftMonthKey(prefix, -1);
-  if (!year) ensurePeriodLoaded(prevPrefix);
-  const label = year ? `${prefix}년` : `${Number(prefix.slice(5))}월`;
-  const avg = sundayAverage(prefix);
-  const prevAvg = sundayAverage(prevPrefix);
-  const total = rosterTotalAll();
-  let delta = '';
-  if (avg !== null && prevAvg !== null) {
-    const d = Math.round(avg) - Math.round(prevAvg);
-    delta = `<span class="delta">${year ? '작년' : '지난달'}보다 ${d === 0 ? '같음' : `${Math.abs(d)}명 ${d > 0 ? '↑' : '↓'}`}</span>`;
-  }
-  document.getElementById('home-hero').innerHTML = `<small>${label} 주일 평균 출석</small>
-    <div class="big"><b>${avg === null ? '—' : `${Math.round(avg)}명`}</b>${delta}</div>
-    <div class="ratio">${avg !== null && total ? `전체 ${total}명 중 ${Math.round((avg / total) * 100)}%` : '아직 기록이 없어요'}</div>`;
-  const wed = sundayAverage(prefix, '수요말씀');
-  const gat = sundayAverage(prefix, '구역모임');
-  document.getElementById('home-sub').innerHTML = `
-    <div><small>수요 평균</small><b>${wed === null ? '—' : `${Math.round(wed)}명`}</b></div>
-    <div><small>구역모임 평균</small><b>${gat === null ? '—' : `${Math.round(gat)}명`}</b></div>`;
-
-  // 연도: 월별 막대
-  const trend = document.getElementById('home-trend');
-  trend.hidden = !year;
-  if (year) {
-    const vals = Array.from({ length: 12 }, (_, i) => sundayAverage(`${prefix}-${String(i + 1).padStart(2, '0')}`));
-    const max = Math.max(1, ...vals.filter((x) => x !== null));
-    trend.innerHTML = `<div class="card-title">월별 주일 평균</div><div class="trend">${vals
-      .map((x, i) => `<div class="bar ${x === null ? 'empty' : ''}"><b>${x === null ? '' : Math.round(x)}</b><span style="height:${x === null ? 3 : Math.max(6, (x / max) * 92)}%"></span><em>${i + 1}월</em></div>`)
-      .join('')}</div>`;
-  }
+  renderHomeStats();
 
   // 월: 챙길 일 (구역 이름으로)
   const todo = document.getElementById('home-todo');
@@ -1205,24 +1220,29 @@ function gyoguRecordOf(district, key) {
     },
   });
 }
+const missingSubs = (months) =>
+  months.filter((k) => k <= localMonthKey() && !submissionCache.has(k) && !submissionCache.has('all') && !gyoguPast.subs.has(k));
+const needsGyoguData = (months) => !gyoguPast.activities || missingSubs(months).length > 0;
+async function loadGyoguData(months) {
+  const [activities] = await Promise.all([
+    gyoguPast.activities || fetchAdminMonthlyActivities('all'),
+    ...missingSubs(months).map(async (k) => {
+      const rows = await fetchAdminSubmissions(k);
+      if (rows.loadWarnings?.length) throw new Error(rows.loadWarnings.join(', ')); // 일부만 받은 숫자는 보여주지 않습니다.
+      gyoguPast.subs.set(k, rows);
+    }),
+  ]);
+  gyoguPast.activities = activities;
+}
 async function renderGyoguStats() {
   const box = document.getElementById('gyogu-stats');
   if (!box) return;
   const turn = ++gyoguLoad;
   const months = lastMonths(elMonth.value);
-  const need = months.filter((k) => k <= localMonthKey() && !submissionCache.has(k) && !submissionCache.has('all') && !gyoguPast.subs.has(k));
   try {
-    if (!gyoguPast.activities || need.length) {
+    if (needsGyoguData(months)) {
       box.innerHTML = '<div class="empty-msg">불러오는 중…</div>';
-      const [activities] = await Promise.all([
-        gyoguPast.activities || fetchAdminMonthlyActivities('all'),
-        ...need.map(async (k) => {
-          const rows = await fetchAdminSubmissions(k);
-          if (rows.loadWarnings?.length) throw new Error(rows.loadWarnings.join(', ')); // 일부만 받은 숫자는 보여주지 않습니다.
-          gyoguPast.subs.set(k, rows);
-        }),
-      ]);
-      gyoguPast.activities = activities;
+      await loadGyoguData(months);
     }
   } catch (e) {
     console.warn('gyogu stats failed', e);
