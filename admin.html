@@ -43,26 +43,15 @@ main{padding:14px 14px 76px}.filter-card,.card{background:rgba(255,255,255,.96);
 @media(max-width:390px){.monthly-check-grid{grid-template-columns:1fr}.monthly-check-values{grid-template-columns:repeat(2,1fr)}}
 
 
-.activity-board-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.activity-board-badge{margin-left:auto;display:inline-flex;align-items:center;justify-content:center;min-height:26px;padding:4px 9px;border-radius:999px;background:#ebfdfe;color:var(--primary);font-size:.72rem;font-weight:950;white-space:nowrap}
-.activity-month-block{margin-bottom:16px}.activity-month-block:last-child{margin-bottom:0}
-.activity-month-title{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 9px;color:var(--navy);font-size:.92rem;font-weight:950}
-.activity-month-summary{font-size:.72rem;color:#668689;font-weight:900}
-.activity-district-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:9px}
-.activity-district-card{border:1px solid var(--line);border-radius:16px;background:#fff;padding:12px;box-shadow:0 4px 14px rgba(27,89,93,.05)}
-.activity-district-title{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;color:var(--navy);font-size:.94rem;font-weight:950}
-.activity-total-chip{padding:4px 7px;border-radius:999px;background:#f3fbfc;color:#668789;font-size:.68rem;font-weight:950;white-space:nowrap}
-.activity-columns{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.activity-column{min-width:0;border:1px solid #edf7f8;border-radius:12px;background:#f9fdfe;padding:9px}
-.activity-column-title{display:flex;align-items:center;justify-content:space-between;gap:5px;margin-bottom:7px;font-size:.77rem;font-weight:950}
-.activity-column-title.ev{color:#1199a3}.activity-column-title.vi{color:#8a4baf}
-.activity-count{font-size:.68rem;color:#7d8998;font-weight:900}
-.activity-entry{padding:7px 0;border-top:1px dashed #e2eff0;font-size:.76rem;line-height:1.4;color:#345254;font-weight:800;word-break:keep-all}
-.activity-entry:first-of-type{border-top:none;padding-top:0}
-.activity-entry b{color:var(--navy);font-weight:950}
-.activity-entry small{display:block;margin-top:2px;color:#799799;font-size:.69rem;font-weight:800}
-.activity-empty{padding:8px 0;color:#a1b3b4;font-size:.73rem;text-align:center;font-weight:800}
-@media(max-width:390px){.activity-district-grid{grid-template-columns:1fr}.activity-columns{grid-template-columns:1fr 1fr}}
+.act-tabs{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:12px}
+.act-tab{border:0;border-radius:13px;padding:12px 0;font-weight:900;font-size:.95rem}.act-tab b{font-size:1.1rem;margin-left:3px}
+.act-tab.ev{background:#e4f6f3;color:#4a7d76}.act-tab.vi{background:#f2eafb;color:#7f64a0}.act-tab.ev.on{background:#9fdcd0;color:#0c5449}.act-tab.vi.on{background:#d0bbee;color:#4b2a7c}
+.act-month{margin:16px 2px 8px;color:var(--navy);font-size:.95rem;font-weight:950}
+.act-zone{display:flex;border-radius:14px;margin-bottom:8px;overflow:hidden}.act-zone-name{flex:none;width:78px;padding:11px 0;text-align:center}.act-zone-name b{display:block;font-size:.95rem;font-weight:950}.act-zone-name small{font-size:.76rem;font-weight:850}
+.act-rows{flex:1;min-width:0;padding:2px 12px}.act-row{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:2px 10px;padding:9px 0;font-size:.95rem}.act-row+.act-row{border-top:1px solid rgba(40,80,90,.09)}
+.act-row b{flex:1;min-width:0;color:#1d4a52;font-weight:900;word-break:keep-all;overflow-wrap:anywhere}.act-row span{flex:none;color:#55747a;font-weight:850;font-size:.88rem}.act-row small{flex-basis:100%;color:#55747a;font-weight:750;font-size:.82rem;word-break:keep-all}
+.act-zone.g1{background:#eaf8f4}.g1 .act-zone-name{background:#bfe8dd;color:#0f5a4c}.act-zone.g2{background:#fff4e8}.g2 .act-zone-name{background:#ffdcb8;color:#7d4a14}
+.act-zone.g3{background:#f4effc}.g3 .act-zone-name{background:#d9caf3;color:#4d3585}.act-zone.g4{background:#ebf4fd}.g4 .act-zone-name{background:#c1dcf7;color:#1d4d7d}
 
 
 /* 통합 명단관리 */
@@ -382,7 +371,7 @@ table.t tr.report-open td{white-space:normal;text-align:left;padding:4px 2px 12p
   </section>
 
   <section class="page" id="page-activity">
-    <div class="card"><div class="card-title">전도 · 심방 <span id="activity-board-badge" class="badge badge-ok">0</span></div><div id="activity-board-wrap"></div></div>
+    <div class="card"><div id="activity-board-wrap"></div></div>
   </section>
 
   <section class="page" id="page-exclude">
@@ -489,6 +478,6 @@ table.t tr.report-open td{white-space:normal;text-align:left;padding:4px 2px 12p
   <div class="modal-btn-row"><button class="btn-edit-cancel" id="roster-edit-cancel">취소</button><button class="btn-edit-save" id="roster-edit-save">저장</button></div>
 </div></div>
 <div class="modal" id="notice-modal"><div class="modal-box"><h3>📢 전체 공지 보내기</h3><div class="edit-info">공지 저장 후 담당자들이 index 앱을 열면 한 번씩 팝업으로 보입니다.</div><input type="text" id="notice-title" placeholder="공지 제목" value="공지사항"><textarea id="notice-message" placeholder="공지 내용을 입력하세요"></textarea><label style="display:flex;align-items:center;gap:8px;margin-top:10px;font-size:.85rem;font-weight:850;color:#536c6e;"><input type="checkbox" id="notice-active" checked style="width:18px;height:18px;">공지 활성화</label><div class="notice-preview" id="notice-preview">공지 미리보기</div><div class="notice-actions"><button class="btn-save" id="notice-save">공지 저장</button><button class="btn-save btn-danger" id="notice-stop">공지 중지</button></div><button class="pin-cancel" id="notice-cancel">닫기</button></div></div>
-<script type="module" src="./js/admin-app.js?v=2026.12.30-report"></script>
+<script type="module" src="./js/admin-app.js?v=2026.12.30-act"></script>
 </body>
 </html>

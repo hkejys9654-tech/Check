@@ -456,65 +456,37 @@ function formatActivityDate(value) {
   const m = String(value).match(/^(\d{4})-(\d{2})-(\d{2})$/);
   return m ? `${Number(m[2])}/${Number(m[3])}` : String(value);
 }
+let activityKind = '전도'; // 전도·심방 화면에서 고른 쪽
 function renderActivityBoard() {
-  const wrap = document.getElementById('activity-board-wrap'),
-    badge = document.getElementById('activity-board-badge');
-  if (!wrap || !badge) return;
-  const selected = elMonth.value;
-  const rows = (
-    selected === 'all' ? allMonthlyActivities : allMonthlyActivities.filter((x) => String(x.월 || '').startsWith(periodPrefix(selected)))
-  )
-    .filter((x) => (Array.isArray(x.전도) && x.전도.length) || (Array.isArray(x.심방) && x.심방.length))
-    .sort((a, b) => (b.월 || '').localeCompare(a.월 || '') || (a.구역 || '').localeCompare(b.구역 || 'ko'));
-  const evTotal = rows.reduce((n, x) => n + (Array.isArray(x.전도) ? x.전도.length : 0), 0);
-  const viTotal = rows.reduce((n, x) => n + (Array.isArray(x.심방) ? x.심방.length : 0), 0);
-  badge.textContent = `전도 ${evTotal} · 심방 ${viTotal}`;
-  if (!rows.length) {
-    wrap.innerHTML = '<div class="empty-msg">선택한 기간에 입력된 전도·심방 기록이 없습니다.</div>';
-    return;
-  }
-  const months = [...new Set(rows.map((x) => x.월))];
-  wrap.innerHTML = months
-    .map((monthKey) => {
-      const monthRows = rows.filter((x) => x.월 === monthKey);
-      const monthEv = monthRows.reduce((n, x) => n + (Array.isArray(x.전도) ? x.전도.length : 0), 0);
-      const monthVi = monthRows.reduce((n, x) => n + (Array.isArray(x.심방) ? x.심방.length : 0), 0);
-      const districtHtml = monthRows
-        .map((x) => {
-          const ev = Array.isArray(x.전도) ? x.전도 : [],
-            vi = Array.isArray(x.심방) ? x.심방 : [];
-          const evHtml = ev.length
-            ? ev
-                .map(
-                  (v) =>
-                    `<div class="activity-entry"><b>${escapeHtml(v.이름 || '-')}</b><small>인도자 · ${escapeHtml(v.인도자 || '-')}</small></div>`,
-                )
-                .join('')
-            : '<div class="activity-empty">전도 기록 없음</div>';
-          const viHtml = vi.length
-            ? vi
-                .map(
-                  (v) =>
-                    `<div class="activity-entry"><b>${escapeHtml(v.이름 || '-')}</b><small>날짜 · ${escapeHtml(formatActivityDate(v.날짜))}</small></div>`,
-                )
-                .join('')
-            : '<div class="activity-empty">심방 기록 없음</div>';
-          return `<div class="activity-district-card">
-        <div class="activity-district-title"><span>${escapeHtml(x.구역 || '')}</span><span class="activity-total-chip">전도 ${ev.length} · 심방 ${vi.length}</span></div>
-        <div class="activity-columns">
-          <div class="activity-column"><div class="activity-column-title ev"><span>전도</span><span class="activity-count">${ev.length}명</span></div>${evHtml}</div>
-          <div class="activity-column"><div class="activity-column-title vi"><span>심방</span><span class="activity-count">${vi.length}명</span></div>${viHtml}</div>
-        </div>
-      </div>`;
-        })
-        .join('');
-      const title =
-        monthKey && monthKey.includes('-')
-          ? `${monthKey.split('-')[0]}년 ${Number(monthKey.split('-')[1])}월`
-          : monthKey;
-      return `<div class="activity-month-block"><div class="activity-month-title"><span>${escapeHtml(title)}</span><span class="activity-month-summary">${monthRows.length}개 구역 · 전도 ${monthEv} · 심방 ${monthVi}</span></div><div class="activity-district-grid">${districtHtml}</div></div>`;
-    })
+  const wrap = document.getElementById('activity-board-wrap');
+  if (!wrap) return;
+  const listOf = (x, kind) => (Array.isArray(x[kind]) ? x[kind] : []);
+  const rows = allMonthlyActivities.filter((x) => String(x.월 || '').startsWith(periodPrefix(elMonth.value)));
+  const totalOf = (kind) => rows.reduce((n, x) => n + listOf(x, kind).length, 0);
+  const tabs = ['전도', '심방']
+    .map((kind) => `<button type="button" class="act-tab ${kind === '전도' ? 'ev' : 'vi'}${kind === activityKind ? ' on' : ''}" data-kind="${kind}">${kind} <b>${totalOf(kind)}</b></button>`)
     .join('');
+  const personHtml = (v) => {
+    const side = activityKind === '전도' ? v.인도자 || '' : v.날짜 ? formatActivityDate(v.날짜) : '';
+    return `<div class="act-row"><b>${escapeHtml(v.이름 || '-')}</b><span>${escapeHtml(side)}</span>${v.상황 ? `<small>${escapeHtml(v.상황)}</small>` : ''}</div>`;
+  };
+  const zoneHtml = (x) => {
+    const list = listOf(x, activityKind);
+    return `<div class="act-zone g${parseInt(x.구역, 10) / 10 | 0}"><div class="act-zone-name"><b>${escapeHtml(x.구역 || '')}</b><small>${list.length}명</small></div><div class="act-rows">${list.map(personHtml).join('')}</div></div>`;
+  };
+  const shown = rows
+    .filter((x) => listOf(x, activityKind).length)
+    .sort((a, b) => (b.월 || '').localeCompare(a.월 || '') || (a.구역 || '').localeCompare(b.구역 || '', 'ko'));
+  const months = [...new Set(shown.map((x) => x.월))];
+  wrap.innerHTML = `<div class="act-tabs">${tabs}</div>${months
+    .map((key) => (isYearView() ? `<div class="act-month">${escapeHtml(monthLabelShort(key))}</div>` : '') + shown.filter((x) => x.월 === key).map(zoneHtml).join(''))
+    .join('')}`;
+  wrap.querySelectorAll('.act-tab').forEach((btn) => {
+    btn.onclick = () => {
+      activityKind = btn.dataset.kind;
+      renderActivityBoard();
+    };
+  });
 }
 function renderMonthlyCheck() {
   const wrap = document.getElementById('monthly-check-wrap'),
