@@ -30,12 +30,14 @@ export function formatByCat(counts) {
 
 // 제출 전 확인용 요약: 주일·수요·구역모임을 세 칸으로 나란히
 const SHORT_CATS = { 은장회: '은장', 봉사회: '봉사', 어머니회: '어머니', 청년회: '청년' };
-export function summaryHtml(stats) {
-  const num = (v) => Number(v) || 0;
+const num = (v) => Number(v) || 0;
+export function summaryBoxes(stats) {
   const box = (name, total, counts) => `<div class="mr-box"><small>${name}</small><strong>${num(total)}</strong>${CAT_NAMES.map((cat) => `<p><span>${SHORT_CATS[cat] || cat}</span><b>${num(counts?.[cat])}</b></p>`).join('')}</div>`;
-  return `<div class="mr-top"><b>출석 평균</b><span>총원 ${num(stats?.total)}명</span></div><div class="mr-boxes">${
+  return `<div class="mr-boxes">${
     box('주일', stats?.sunday, stats?.sundayByCat)}${box('수요', stats?.wednesday, stats?.wednesdayByCat)}${box('구역모임', stats?.gathering, stats?.gatheringByCat)}</div>`;
 }
+export const summaryHtml = (stats) =>
+  `<div class="mr-top"><b>출석 평균</b><span>총원 ${num(stats?.total)}명</span></div>${summaryBoxes(stats)}`;
 
 export function buildMonthlyReport({ district, month, author, stats, evangelism, visits, now = new Date() }) {
   const ev = nonNegativeInt(evangelism);

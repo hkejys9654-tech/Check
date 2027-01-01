@@ -16,12 +16,16 @@ export function gyoguSeries({ districts, months, recordOf }) {
     const points = months.map((month) => {
       const missing = [];
       let sum = 0;
+      let ppt = false; // 앱 쓰기 전 발표 PPT에서 옮긴 숫자
       districts.forEach((district) => {
-        const n = Number(recordOf(district, month)?.totals?.[key]);
-        if (Number.isFinite(n) && n > 0) sum += n;
-        else missing.push(district);
+        const record = recordOf(district, month);
+        const n = Number(record?.totals?.[key]);
+        if (Number.isFinite(n) && n > 0) {
+          sum += n;
+          if (record.ppt) ppt = true;
+        } else missing.push(district);
       });
-      return { month, value: missing.length === districts.length ? null : Math.round(sum), missing };
+      return { month, value: missing.length === districts.length ? null : Math.round(sum), missing, ppt };
     });
     // 빠진 구역이 있는 달은 실제보다 낮으므로 평균에서 뺍니다.
     const full = points.filter((p) => !p.missing.length);
@@ -31,6 +35,18 @@ export function gyoguSeries({ districts, months, recordOf }) {
   // 앞쪽에 아무 기록도 없는 달은 그리지 않습니다.
   const first = months.findIndex((_, i) => meets.some((m) => m.points[i].value !== null));
   return meets.map((m) => ({ ...m, points: first < 0 ? [] : m.points.slice(first) }));
+}
+
+export const barClass = (p) => `${p.ppt ? ' ppt' : ''}${p.missing.length ? ' part' : ''}`;
+// 그래프 밑 색 설명 (있는 것만)
+export function legendHtml(points) {
+  const shown = points.filter((p) => p.value !== null);
+  const item = (cls, text) => `<span><i class="${cls}"></i>${text}</span>`;
+  const items = [
+    shown.some((p) => p.ppt) ? item('ppt', '발표 PPT 숫자') : '',
+    shown.some((p) => p.missing.length) ? item('part', '안 낸 구역이 있는 달') : '',
+  ].join('');
+  return items ? `<div class="gy-key">${items}</div>` : '';
 }
 
 const barPath = (x, y, w, base) => {
@@ -51,7 +67,7 @@ export function gyoguChartHtml(meet) {
     if (p.value === null) return label;
     const y = BASE - Math.max(2, (p.value / max) * 62);
     const tip = p.missing.length ? `${p.month} ${p.value}명 (빠진 구역: ${p.missing.join(', ')})` : `${p.month} ${p.value}명`;
-    return `<g><title>${tip}</title><path class="bar${p.missing.length ? ' part' : ''}" d="${barPath(x, y, w, BASE)}"/><text x="${mid}" y="${(y - 5).toFixed(1)}" class="v">${p.value}</text></g>${label}`;
+    return `<g><title>${tip}</title><path class="bar${barClass(p)}" d="${barPath(x, y, w, BASE)}"/><text x="${mid}" y="${(y - 5).toFixed(1)}" class="v">${p.value}</text></g>${label}`;
   }).join('');
   const average = meet.average === null ? '' : `<span>평균 ${meet.average}명</span>`;
   return `<div class="gy-chart"><b>${meet.label}${average}</b><svg viewBox="0 0 ${W} 104" role="img" aria-label="${meet.label} 매월 출석"><line x1="0" x2="${W}" y1="${BASE}" y2="${BASE}"/>${bars}</svg></div>`;

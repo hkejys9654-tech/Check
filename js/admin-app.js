@@ -32,14 +32,14 @@ import {
   scheduledMeetingCounts,
 } from './stats-utils.js';
 import { escapeHtml as escapeHtmlValue, installAccessibleModals } from './ui-utils.js?v=2026.11.30-fast';
-import { defaultReportMonth, formatByCat, reportOf } from './monthly-report.js?v=2026.12.30-report';
+import { defaultReportMonth, formatByCat, reportOf, summaryBoxes } from './monthly-report.js?v=2027.01.01-rep';
 import { isHangulName } from './user-profile.js?v=2026.11.30-login';
 import { switchDistrictRoster } from './roster-switch.js';
 import { calculateMonthlyFormStats } from './google-form-utils.js';
 import { livePresent, monthLabel as zoneMonthLabel, presentOf } from './zone-present.js?v=2026.12.28-host';
 import { activityLines, buildHistory, buildZonePresentationPpt, monthRecord, recordFromStats, reportWithLiveCounts, tableMonthKeys } from './zone-ppt.js?v=2026.12.28-gyogu';
 import { ZONE_BASELINE_STATS } from './zone-baseline.js';
-import { gyoguChartHtml, gyoguSeries, lastMonths } from './gyogu-stats.js?v=2026.12.28-gyogu';
+import { barClass, gyoguChartHtml, gyoguSeries, lastMonths, legendHtml } from './gyogu-stats.js?v=2027.01.01-rep';
 const ADMIN_PIN = '0000';
 let pinInput = '',
   pinCallback = null,
@@ -880,10 +880,9 @@ async function renderHomeStats() {
   trend.hidden = !year;
   if (year) {
     const max = Math.max(1, ...big.all.map((p) => p.value || 0));
-    const partial = big.all.some((p) => p.value !== null && p.missing.length);
     trend.innerHTML = `<div class="card-title">월별 ${big.label} 평균</div><div class="trend">${big.all
-      .map((p, i) => `<div class="bar ${p.value === null ? 'empty' : p.missing.length ? 'part' : ''}"><b>${p.value ?? ''}</b><span style="height:${p.value === null ? 3 : Math.max(6, Math.round((p.value / max) * 84))}px"></span><em>${i + 1}월</em></div>`)
-      .join('')}</div>${partial ? '<div class="gy-key"><i></i>안 낸 구역이 있는 달</div>' : ''}`;
+      .map((p, i) => `<div class="bar ${p.value === null ? 'empty' : barClass(p)}"><b>${p.value ?? ''}</b><span style="height:${p.value === null ? 3 : Math.max(6, Math.round((p.value / max) * 84))}px"></span><em>${i + 1}월</em></div>`)
+      .join('')}</div>${legendHtml(big.all)}`;
   }
 }
 function renderHome() {
@@ -1201,9 +1200,10 @@ let gyoguLoad = 0;
 function gyoguRecordOf(district, key) {
   const activityOf = (k) => getMonthlyActivity(district, k)
     || gyoguPast.activities.find((x) => x.구역 === district && x.월 === k) || null;
-  return monthRecord(key, {
+  const baseline = ZONE_BASELINE_STATS[district];
+  const record = monthRecord(key, {
     reportOf: (k) => reportOf(activityOf(k)),
-    baseline: ZONE_BASELINE_STATS[district],
+    baseline,
     computed: (k) => {
       const rows = (submissionCache.get(k) || submissionCache.get('all') || gyoguPast.subs.get(k) || [])
         .filter((r) => (r.구역 || r._pathDistrict) === district && String(r.날짜 || '').startsWith(k));
@@ -1219,6 +1219,7 @@ function gyoguRecordOf(district, key) {
       }), activityOf(k));
     },
   });
+  return record && record === baseline?.months?.[key] ? { ...record, ppt: true } : record;
 }
 const missingSubs = (months) =>
   months.filter((k) => k <= localMonthKey() && !submissionCache.has(k) && !submissionCache.has('all') && !gyoguPast.subs.has(k));
@@ -1253,8 +1254,7 @@ async function renderGyoguStats() {
   const districts = ALL_DISTRICTS.filter((d) => Math.floor(parseInt(d, 10) / 10) === currentGyogu);
   const meets = gyoguSeries({ districts, months, recordOf: gyoguRecordOf });
   const total = districts.reduce((n, d) => n + activeRosterMembers(d).length, 0);
-  const partial = meets.some((m) => m.points.some((p) => p.value !== null && p.missing.length));
-  box.innerHTML = `<div class="gy-title">${currentGyogu}교구 매월 출석<span>총원 ${total}명</span></div>${meets.map(gyoguChartHtml).join('')}${partial ? '<div class="gy-key"><i></i>안 낸 구역이 있는 달</div>' : ''}`;
+  box.innerHTML = `<div class="gy-title">${currentGyogu}교구 매월 출석<span>총원 ${total}명</span></div>${meets.map(gyoguChartHtml).join('')}${legendHtml(meets.flatMap((m) => m.points))}`;
 }
 // ── 구역 상세: 명단 (관리자가 바로 넣고·빼고·옮김) ──
 function rosterCardHtml(district) {
@@ -1408,22 +1408,19 @@ function renderReportPage() {
     .map(({ district, report: r }) => {
       if (!r) return `<tr class="muted-row"><td class="left">${escapeHtml(district)}</td><td colspan="6"><span class="chip no">미제출</span></td></tr>`;
       const when = r.제출일시 ? new Date(r.제출일시).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
-      const detail = [
-        ['작성자', `${r.작성자 || '—'}${when ? ` · ${when}` : ''}`],
-        ['주일말씀 평균', `${num(r.주일말씀)}명`],
-        ['주일말씀 회별', formatByCat(r.주일말씀회별)],
-        ['수요말씀 평균', `${num(r.수요말씀)}명`],
-        ['수요말씀 회별', formatByCat(r.수요말씀회별)],
-        ['구역모임 평균', `${num(r.구역모임)}명`],
-        ['구역모임 회별', formatByCat(r.구역모임회별)],
-        ['총원 · 전도 · 심방', `${num(r.총원)}명 · ${num(r.전도)}명 · ${num(r.심방)}명`],
-      ].map(([k, v]) => `<div><dt>${k}</dt><dd>${escapeHtml(v)}</dd></div>`).join('');
-      return `<tr class="tap" data-report="${escapeHtml(district)}"><td class="left">${escapeHtml(district)}<small>${escapeHtml(r.작성자 || '')} ▾</small></td><td>${num(r.주일말씀)}</td><td>${num(r.수요말씀)}</td><td>${num(r.구역모임)}</td><td>${num(r.총원)}</td><td>${num(r.전도)}</td><td>${num(r.심방)}</td></tr><tr class="report-open" data-report-detail="${escapeHtml(district)}" hidden><td colspan="7"><dl class="report-dl">${detail}</dl></td></tr>`;
+      const detail = `<div class="rep-who">${escapeHtml([r.작성자, when].filter(Boolean).join(' · '))}</div>${summaryBoxes({
+        sunday: r.주일말씀, sundayByCat: r.주일말씀회별,
+        wednesday: r.수요말씀, wednesdayByCat: r.수요말씀회별,
+        gathering: r.구역모임, gatheringByCat: r.구역모임회별,
+      })}`;
+      const g = `g${Math.floor(parseInt(district, 10) / 10)}`;
+      const few = (v) => `<td class="${Number(v) ? '' : 'zero'}">${num(v)}</td>`;
+      return `<tr class="tap ${g}" data-report="${escapeHtml(district)}"><td class="left">${escapeHtml(district)}<small>${escapeHtml(r.작성자 || '')} ▾</small></td><td>${num(r.주일말씀)}</td><td>${num(r.수요말씀)}</td><td>${num(r.구역모임)}</td><td>${num(r.총원)}</td>${few(r.전도)}${few(r.심방)}</tr><tr class="report-open ${g}" data-report-detail="${escapeHtml(district)}" hidden><td colspan="7">${detail}</td></tr>`;
     })
     .join('');
   const t = reportTotals(done);
   const total = `<tr class="total-row"><td class="left">합계</td><td>${t.주일말씀}</td><td>${t.수요말씀}</td><td>${t.구역모임}</td><td>${t.총원}</td><td>${t.전도}</td><td>${t.심방}</td></tr>`;
-  wrap.innerHTML = `<table class="t"><thead><tr><th class="left">구역</th><th>주일</th><th>수요</th><th>모임</th><th>총원</th><th>전도</th><th>심방</th></tr></thead><tbody>${body}${total}</tbody></table><p class="hint">제출한 구역을 누르면 회별 인원까지 펼쳐져요.</p>`;
+  wrap.innerHTML = `<table class="t rep"><thead><tr><th class="left">구역</th><th>주일</th><th>수요</th><th>모임</th><th>총원</th><th>전도</th><th>심방</th></tr></thead><tbody>${body}${total}</tbody></table>`;
   wrap.querySelectorAll('[data-report]').forEach((tr) => {
     tr.onclick = () => {
       const open = wrap.querySelector(`[data-report-detail="${CSS.escape(tr.dataset.report)}"]`);
