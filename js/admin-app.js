@@ -456,6 +456,11 @@ function formatActivityDate(value) {
   const m = String(value).match(/^(\d{4})-(\d{2})-(\d{2})$/);
   return m ? `${Number(m[2])}/${Number(m[3])}` : String(value);
 }
+// 전도·심방 한 사람: 이름 + 인도자(전도) 또는 날짜(심방) + 상황
+function activityPersonHtml(kind, v) {
+  const side = kind === '전도' ? v.인도자 || '' : v.날짜 ? formatActivityDate(v.날짜) : '';
+  return `<div class="act-row"><b>${escapeHtml(v.이름 || '-')}</b><span>${escapeHtml(side)}</span>${v.상황 ? `<small>${escapeHtml(v.상황)}</small>` : ''}</div>`;
+}
 let activityKind = '전도'; // 전도·심방 화면에서 고른 쪽
 function renderActivityBoard() {
   const wrap = document.getElementById('activity-board-wrap');
@@ -466,13 +471,9 @@ function renderActivityBoard() {
   const tabs = ['전도', '심방']
     .map((kind) => `<button type="button" class="act-tab ${kind === '전도' ? 'ev' : 'vi'}${kind === activityKind ? ' on' : ''}" data-kind="${kind}">${kind} <b>${totalOf(kind)}</b></button>`)
     .join('');
-  const personHtml = (v) => {
-    const side = activityKind === '전도' ? v.인도자 || '' : v.날짜 ? formatActivityDate(v.날짜) : '';
-    return `<div class="act-row"><b>${escapeHtml(v.이름 || '-')}</b><span>${escapeHtml(side)}</span>${v.상황 ? `<small>${escapeHtml(v.상황)}</small>` : ''}</div>`;
-  };
   const zoneHtml = (x) => {
     const list = listOf(x, activityKind);
-    return `<div class="act-zone g${parseInt(x.구역, 10) / 10 | 0}"><div class="act-zone-name"><b>${escapeHtml(x.구역 || '')}</b><small>${list.length}명</small></div><div class="act-rows">${list.map(personHtml).join('')}</div></div>`;
+    return `<div class="act-zone g${parseInt(x.구역, 10) / 10 | 0}"><div class="act-zone-name"><b>${escapeHtml(x.구역 || '')}</b><small>${list.length}명</small></div><div class="act-rows">${list.map((v) => activityPersonHtml(activityKind, v)).join('')}</div></div>`;
   };
   const shown = rows
     .filter((x) => listOf(x, activityKind).length)
@@ -1412,7 +1413,12 @@ function renderReportPage() {
         sunday: r.주일말씀, sundayByCat: r.주일말씀회별,
         wednesday: r.수요말씀, wednesdayByCat: r.수요말씀회별,
         gathering: r.구역모임, gatheringByCat: r.구역모임회별,
-      })}`;
+      })}${['전도', '심방'].map((kind) => {
+        const people = (getMonthlyActivity(district, month)?.[kind] || []).filter((v) => v?.이름);
+        const count = people.length || Number(r[kind]) || 0;
+        if (!count) return '';
+        return `<div class="rep-act ${kind === '전도' ? 'ev' : 'vi'}"><div class="rep-act-head"><b>${kind}</b><span>${count}명</span></div>${people.map((v) => activityPersonHtml(kind, v)).join('')}</div>`;
+      }).join('')}`;
       const g = `g${Math.floor(parseInt(district, 10) / 10)}`;
       const few = (v) => `<td class="${Number(v) ? '' : 'zero'}">${num(v)}</td>`;
       return `<tr class="tap ${g}" data-report="${escapeHtml(district)}"><td class="left">${escapeHtml(district)}<small>${escapeHtml(r.작성자 || '')} ▾</small></td><td>${num(r.주일말씀)}</td><td>${num(r.수요말씀)}</td><td>${num(r.구역모임)}</td><td>${num(r.총원)}</td>${few(r.전도)}${few(r.심방)}</tr><tr class="report-open ${g}" data-report-detail="${escapeHtml(district)}" hidden><td colspan="7">${detail}</td></tr>`;

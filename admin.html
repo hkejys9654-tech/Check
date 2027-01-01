@@ -203,7 +203,8 @@ table.rep td{padding:9px 0;border-bottom:0;font-size:.95rem}table.rep tr>td:firs
 table.rep tr.muted-row td{background:#f0f4f5}table.rep tr.total-row td{background:#e2f0f2;border-top:0}
 table.rep .g1 td{background:#eaf8f4}table.rep .g1 td.left{background:#bfe8dd;color:#0f5a4c}table.rep .g2 td{background:#fff4e8}table.rep .g2 td.left{background:#ffdcb8;color:#7d4a14}
 table.rep .g3 td{background:#f4effc}table.rep .g3 td.left{background:#d9caf3;color:#4d3585}table.rep .g4 td{background:#ebf4fd}table.rep .g4 td.left{background:#c1dcf7;color:#1d4d7d}
-table.rep tr.report-open td{border-radius:13px;padding:10px}.rep-who{margin:0 2px 8px;text-align:right;font-size:.8rem;font-weight:800;color:#55747a}
+table.rep tr.report-open td{border-radius:13px;padding:10px}.rep-act{margin-top:8px;background:#fff;border-radius:13px;overflow:hidden}.rep-act-head{display:flex;justify-content:space-between;padding:8px 12px;font-size:.88rem;font-weight:950}.rep-act.ev .rep-act-head{background:#d3f0ea;color:#0c5449}.rep-act.vi .rep-act-head{background:#e5d8f7;color:#4b2a7c}
+.rep-act .act-row{margin:0 12px}.rep-act .act-row small{display:block;opacity:1}.rep-who{margin:0 2px 8px;text-align:right;font-size:.8rem;font-weight:800;color:#55747a}
 .mr-boxes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}.mr-box{padding:10px 9px 3px;background:#fff;border-radius:13px;text-align:center}.mr-box small{display:block!important;font-size:.84rem!important;font-weight:900!important;color:var(--navy)!important;opacity:1!important}
 .mr-box strong{display:block;margin:1px 0 5px;font-size:1.55rem;font-weight:1000;color:var(--primary-dark)}.mr-box p{display:flex;justify-content:space-between;align-items:center;margin:0;padding:7px 2px;border-top:1px solid var(--line);font-size:.86rem;font-weight:750;color:#55747a;white-space:nowrap}.mr-box p b{font-size:.95rem;font-weight:900;color:var(--text)}
 .menu-card.has-alert{border-color:#f2c66d;background:rgba(255,246,227,.85)}
@@ -481,6 +482,6 @@ table.rep tr.report-open td{border-radius:13px;padding:10px}.rep-who{margin:0 2p
   <div class="modal-btn-row"><button class="btn-edit-cancel" id="roster-edit-cancel">취소</button><button class="btn-edit-save" id="roster-edit-save">저장</button></div>
 </div></div>
 <div class="modal" id="notice-modal"><div class="modal-box"><h3>📢 전체 공지 보내기</h3><div class="edit-info">공지 저장 후 담당자들이 index 앱을 열면 한 번씩 팝업으로 보입니다.</div><input type="text" id="notice-title" placeholder="공지 제목" value="공지사항"><textarea id="notice-message" placeholder="공지 내용을 입력하세요"></textarea><label style="display:flex;align-items:center;gap:8px;margin-top:10px;font-size:.85rem;font-weight:850;color:#536c6e;"><input type="checkbox" id="notice-active" checked style="width:18px;height:18px;">공지 활성화</label><div class="notice-preview" id="notice-preview">공지 미리보기</div><div class="notice-actions"><button class="btn-save" id="notice-save">공지 저장</button><button class="btn-save btn-danger" id="notice-stop">공지 중지</button></div><button class="pin-cancel" id="notice-cancel">닫기</button></div></div>
-<script type="module" src="./js/admin-app.js?v=2027.01.01-rep"></script>
+<script type="module" src="./js/admin-app.js?v=2027.01.01-rep2"></script>
 </body>
 </html>
