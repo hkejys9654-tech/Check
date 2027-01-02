@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { gyoguChartHtml, gyoguSeries, lastMonths, legendHtml } from '../js/gyogu-stats.js';
+import { gyoguChartHtml, gyoguSeries, lastMonths, legendHtml, periodBands } from '../js/gyogu-stats.js';
 
 test('고른 달까지 최근 12개월', () => {
   const keys = lastMonths('2027-01');
@@ -29,4 +29,12 @@ test('발표 PPT에서 온 달은 회색으로 구분한다', () => {
   assert.match(gyoguChartHtml(sunday), /class="bar ppt"/);
   assert.match(legendHtml(sunday.points), /발표 PPT 숫자/);
   assert.equal(legendHtml(sunday.points.slice(1)), '');
+});
+
+test('막대 밑 기간 띠: 어플 비운영/운영', () => {
+  const pt = (ppt, value = 10) => ({ value, ppt, missing: [] });
+  const bands = periodBands([...Array(7).fill(pt(true)), ...Array(5).fill(pt(false))]);
+  assert.deepEqual(bands.map((b) => [b.start, b.size, b.text]), [[0, 7, '어플 비운영 기간'], [7, 5, '어플 운영 기간']]);
+  assert.equal(periodBands(Array(12).fill(pt(false))).length, 0);
+  assert.equal(periodBands([pt(true), pt(false), pt(false), pt(false, null)])[1].size, 2);
 });

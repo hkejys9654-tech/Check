@@ -39,7 +39,7 @@ import { calculateMonthlyFormStats } from './google-form-utils.js';
 import { livePresent, monthLabel as zoneMonthLabel, presentOf } from './zone-present.js?v=2026.12.28-host';
 import { activityLines, buildHistory, buildZonePresentationPpt, monthRecord, recordFromStats, reportWithLiveCounts, tableMonthKeys } from './zone-ppt.js?v=2026.12.28-gyogu';
 import { ZONE_BASELINE_STATS } from './zone-baseline.js';
-import { barClass, gyoguChartHtml, gyoguSeries, lastMonths, legendHtml } from './gyogu-stats.js?v=2027.01.01-rep';
+import { barClass, gyoguChartHtml, gyoguSeries, lastMonths, legendHtml, periodBands } from './gyogu-stats.js?v=2027.01.02-band';
 const ADMIN_PIN = '0000';
 let pinInput = '',
   pinCallback = null,
@@ -406,7 +406,9 @@ function updateMonthOptions(preferred = '') {
   fill(elMonth, elMonth.dataset.optionsReady && elMonth.value !== 'all' ? elMonth.value : preferred && preferred !== 'all' ? preferred : localMonthKey(), false);
   // 맨 위에 연도 전체 보기를 넣습니다.
   const keepYear = elMonth.dataset.yearPick || '';
-  const years = [...new Set([localMonthKey().slice(0, 4), ...allSubmissions.filter((x) => x.날짜).map((x) => x.날짜.slice(0, 4))])].sort().reverse();
+  // 이번 달 기록만 불러온 상태에서도 지난해를 고를 수 있게, 기록이 시작된 2026년부터 올해까지 늘 넣습니다.
+  const thisYear = Number(localMonthKey().slice(0, 4));
+  const years = Array.from({ length: thisYear - 2026 + 1 }, (_, i) => String(thisYear - i));
   elMonth.insertAdjacentHTML('afterbegin', years.map((y) => `<option value="Y${y}">${y}년 전체</option>`).join(''));
   if (keepYear) elMonth.value = keepYear;
   fill(elPersonalMonth, keepFor(elPersonalMonth));
@@ -883,6 +885,8 @@ async function renderHomeStats() {
     const max = Math.max(1, ...big.all.map((p) => p.value || 0));
     trend.innerHTML = `<div class="card-title">월별 ${big.label} 평균</div><div class="trend">${big.all
       .map((p, i) => `<div class="bar ${p.value === null ? 'empty' : barClass(p)}"><b>${p.value ?? ''}</b><span style="height:${p.value === null ? 3 : Math.max(6, Math.round((p.value / max) * 84))}px"></span><em>${i + 1}월</em></div>`)
+      .join('')}</div><div class="trend-bands">${periodBands(big.all)
+      .map((b) => `<span class="${b.ppt ? 'ppt' : ''}" style="grid-column:${b.start + 1}/span ${b.size}">${b.text}</span>`)
       .join('')}</div>${legendHtml(big.all)}`;
   }
 }
